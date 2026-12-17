@@ -1092,6 +1092,12 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
                             foregroundColor: Colors.blue.shade700,
                           ),
                         ),
+                      const SizedBox(width: 8),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline, size: 20, color: AppColors.error),
+                        tooltip: "Supprimer cette année académique",
+                        onPressed: () => _confirmDeleteAcademicYear(yr),
+                      ),
                     ],
                   ),
                 );
@@ -1099,6 +1105,200 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteAcademicYear(AcademicYear yr) async {
+    // Garde-fou 1 : Interdiction de supprimer si c'est la seule année
+    if (widget.academicYears.length <= 1) {
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          title: const Row(
+            children: [
+              Icon(Icons.block, color: AppColors.error),
+              SizedBox(width: 8),
+              Text("Action impossible"),
+            ],
+          ),
+          content: const Text(
+            "Vous ne pouvez pas supprimer la seule année académique configurée.\n"
+            "Le système doit toujours comporter au moins une année scolaire active.",
+          ),
+          actions: [
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text("Compris"),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    // Récupérer les statistiques associées à cette année
+    final stats = await DatabaseHelper.instance.getAcademicYearStats(yr.name);
+    final studentCount = stats['students'] ?? 0;
+    final examCount = stats['exams'] ?? 0;
+    final marksCount = stats['marks'] ?? 0;
+    final isCurrent = yr.id == widget.activeYear?.id;
+
+    if (!mounted) return;
+
+    bool confirmChecked = studentCount == 0 && examCount == 0 && marksCount == 0;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDlgState) {
+          final hasData = studentCount > 0 || examCount > 0 || marksCount > 0;
+          final canDelete = !hasData ? true : confirmChecked;
+
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.red.shade100,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(Icons.delete_forever_rounded, color: AppColors.error, size: 24),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    "Supprimer l'année ${yr.name} ?",
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 480,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text("Vous êtes sur le point de supprimer définitivement l'année académique '${yr.name}'."),
+                  if (isCurrent) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.shade50,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: Colors.amber.shade300),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.info_outline, color: Colors.amber.shade900, size: 18),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              "Cette année est actuellement l'année active. Une autre année deviendra automatiquement active.",
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  if (hasData) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.red.shade200),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.warning_amber_rounded, color: AppColors.error, size: 20),
+                              SizedBox(width: 8),
+                              Text(
+                                "Garde-fou : Données associées détectées",
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.error),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text("• $studentCount élève(s) inscrit(s) dans cette année", style: const TextStyle(fontSize: 12)),
+                          Text("• $examCount session(s) d'examen créée(s)", style: const TextStyle(fontSize: 12)),
+                          Text("• $marksCount note(s) et délibérations", style: const TextStyle(fontSize: 12)),
+                          const SizedBox(height: 8),
+                          const Text(
+                            "La suppression de cette année effacera définitivement toutes ces données liées.",
+                            style: TextStyle(fontSize: 11.5, color: AppColors.error, fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    InkWell(
+                      onTap: () => setDlgState(() => confirmChecked = !confirmChecked),
+                      child: Row(
+                        children: [
+                          Checkbox(
+                            value: confirmChecked,
+                            activeColor: AppColors.error,
+                            onChanged: (v) => setDlgState(() => confirmChecked = v ?? false),
+                          ),
+                          const Expanded(
+                            child: Text(
+                              "Je confirme avoir compris et souhaite supprimer cette année et toutes ses données.",
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppColors.error),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ] else ...[
+                    const Text(
+                      "Cette année ne contient aucun élève, session ni note. Elle peut être supprimée en toute sécurité.",
+                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Annuler")),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: Colors.white),
+                onPressed: !canDelete
+                    ? null
+                    : () async {
+                        Navigator.pop(ctx);
+                        await DatabaseHelper.instance.deleteAcademicYear(yr.id!, yearName: yr.name);
+                        final remainingYears = await DatabaseHelper.instance.getAcademicYears();
+                        if (isCurrent && remainingYears.isNotEmpty) {
+                          final nextActive = remainingYears.first;
+                          await DatabaseHelper.instance.setCurrentAcademicYear(nextActive.id!);
+                          widget.onYearChanged(nextActive);
+                        }
+                        if (mounted) {
+                          widget.onSettingsUpdated();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text("Année académique '${yr.name}' supprimée."),
+                              backgroundColor: AppColors.success,
+                            ),
+                          );
+                        }
+                      },
+                child: const Text("Supprimer Définitivement"),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1327,7 +1527,14 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
                             const SizedBox(width: 8),
                             IconButton(
                               icon: const Icon(Icons.edit, size: 18),
+                              tooltip: "Modifier la matière",
                               onPressed: () => _showEditSubjectDialog(sub),
+                            ),
+                            const SizedBox(width: 4),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.error),
+                              tooltip: "Supprimer la matière",
+                              onPressed: () => _confirmDeleteSubject(sub),
                             ),
                           ],
                         ),
@@ -1340,37 +1547,178 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
     );
   }
 
+  Future<void> _confirmDeleteSubject(Subject sub) async {
+    final marksCount = await DatabaseHelper.instance.getMarksCountForSubject(sub.id!);
+    if (!mounted) return;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: Row(
+          children: [
+            const Icon(Icons.warning_amber_rounded, color: AppColors.error),
+            const SizedBox(width: 8),
+            Expanded(child: Text("Supprimer '${sub.name}' ?")),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text("Voulez-vous supprimer définitivement la matière '${sub.name}' (${sub.code}) de la classe ${_selectedClass?.name ?? ''} ?"),
+            if (marksCount > 0) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.red.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.red.shade200),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.error_outline, color: AppColors.error, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        "Attention : $marksCount note(s) déjà enregistrée(s) pour cette matière seront également supprimées.",
+                        style: const TextStyle(fontSize: 12, color: AppColors.error, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Annuler")),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: Colors.white),
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await DatabaseHelper.instance.deleteSubject(sub.id!);
+              if (mounted) {
+                _loadSubjects();
+                widget.onSettingsUpdated();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text("Matière '${sub.name}' supprimée avec succès."),
+                    backgroundColor: AppColors.success,
+                  ),
+                );
+              }
+            },
+            child: const Text("Supprimer"),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showAddSubjectDialog() {
     if (_selectedClass == null || _selectedClass!.id == null) return;
     final nameCtrl = TextEditingController();
     final codeCtrl = TextEditingController();
     final coefCtrl = TextEditingController(text: "2.0");
     final teacherCtrl = TextEditingController();
+    final primaryColor = AppColors.fromHex(_selectedPrimaryHex);
 
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text("Ajouter une matière"),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: Row(
           children: [
-            TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: "Nom de la matière")),
-            const SizedBox(height: 10),
-            TextField(controller: codeCtrl, decoration: const InputDecoration(labelText: "Code court (ex: MATH)")),
-            const SizedBox(height: 10),
-            TextField(controller: coefCtrl, decoration: const InputDecoration(labelText: "Coefficient")),
-            const SizedBox(height: 10),
-            TextField(controller: teacherCtrl, decoration: const InputDecoration(labelText: "Nom du Professeur")),
+            Icon(Icons.add_circle_outline_rounded, color: primaryColor),
+            const SizedBox(width: 8),
+            const Text("Ajouter une matière"),
           ],
+        ),
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: InputDecoration(
+                  labelText: "Nom de la matière",
+                  hintText: "Ex: Mathématiques",
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  prefixIcon: const Icon(Icons.book_outlined, size: 20),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 4,
+                    child: TextField(
+                      controller: codeCtrl,
+                      decoration: InputDecoration(
+                        labelText: "Code court (ex: MATH)",
+                        hintText: "Ex: MATH",
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        prefixIcon: const Icon(Icons.tag_rounded, size: 20),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 3,
+                    child: TextField(
+                      controller: coefCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText: "Coefficient",
+                        hintText: "Ex: 2.0",
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        prefixIcon: const Icon(Icons.calculate_outlined, size: 20),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: teacherCtrl,
+                decoration: InputDecoration(
+                  labelText: "Nom du Professeur (Optionnel)",
+                  hintText: "Ex: M. ADJAMAGBO",
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  prefixIcon: const Icon(Icons.person_outline_rounded, size: 20),
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Annuler")),
-          ElevatedButton(
+          ElevatedButton.icon(
+            icon: const Icon(Icons.add, size: 16),
+            label: const Text("Enregistrer"),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: primaryColor,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
             onPressed: () async {
+              final name = nameCtrl.text.trim();
+              if (name.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text("Le nom de la matière est obligatoire."),
+                    backgroundColor: AppColors.error,
+                  ),
+                );
+                return;
+              }
               final coef = double.tryParse(coefCtrl.text.replaceAll(',', '.')) ?? 1.0;
               final newSub = Subject(
                 classId: _selectedClass!.id!,
-                name: nameCtrl.text.trim(),
+                name: name,
                 code: codeCtrl.text.trim().toUpperCase(),
                 coefficient: coef,
                 orderIndex: _classSubjects.length + 1,
@@ -1380,9 +1728,15 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
               if (mounted) {
                 if (ctx.mounted) Navigator.pop(ctx);
                 _loadSubjects();
+                widget.onSettingsUpdated();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text("Matière '${newSub.name}' ajoutée avec succès."),
+                    backgroundColor: AppColors.success,
+                  ),
+                );
               }
             },
-            child: const Text("Enregistrer"),
           ),
         ],
       ),
@@ -1392,43 +1746,140 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
   void _showEditSubjectDialog(Subject sub) {
     final nameCtrl = TextEditingController(text: sub.name);
     final codeCtrl = TextEditingController(text: sub.code);
-    final coefCtrl = TextEditingController(text: sub.coefficient.toStringAsFixed(1));
+    final coefCtrl = TextEditingController(
+      text: sub.coefficient % 1 == 0 ? sub.coefficient.toInt().toString() : sub.coefficient.toString(),
+    );
     final teacherCtrl = TextEditingController(text: sub.teacherName);
+    final primaryColor = AppColors.fromHex(_selectedPrimaryHex);
 
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text("Modifier '${sub.name}'"),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: Row(
           children: [
-            TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: "Nom de la matière")),
-            const SizedBox(height: 10),
-            TextField(controller: codeCtrl, decoration: const InputDecoration(labelText: "Code court")),
-            const SizedBox(height: 10),
-            TextField(controller: coefCtrl, decoration: const InputDecoration(labelText: "Coefficient")),
-            const SizedBox(height: 10),
-            TextField(controller: teacherCtrl, decoration: const InputDecoration(labelText: "Nom du Professeur")),
+            Icon(Icons.edit_note_rounded, color: primaryColor),
+            const SizedBox(width: 8),
+            Expanded(child: Text("Modifier '${sub.name}'")),
           ],
         ),
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: InputDecoration(
+                  labelText: "Nom de la matière",
+                  hintText: "Ex: Français",
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  prefixIcon: const Icon(Icons.book_outlined, size: 20),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 4,
+                    child: TextField(
+                      controller: codeCtrl,
+                      decoration: InputDecoration(
+                        labelText: "Code court",
+                        hintText: "Ex: FRA",
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        prefixIcon: const Icon(Icons.tag_rounded, size: 20),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 3,
+                    child: TextField(
+                      controller: coefCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText: "Coefficient",
+                        hintText: "Ex: 2.0",
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        prefixIcon: const Icon(Icons.calculate_outlined, size: 20),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: teacherCtrl,
+                decoration: InputDecoration(
+                  labelText: "Nom du Professeur (Optionnel)",
+                  hintText: "Ex: M. KOFFI",
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  prefixIcon: const Icon(Icons.person_outline_rounded, size: 20),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actionsAlignment: MainAxisAlignment.spaceBetween,
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Annuler")),
-          ElevatedButton(
-            onPressed: () async {
-              final coef = double.tryParse(coefCtrl.text.replaceAll(',', '.')) ?? sub.coefficient;
-              final updated = sub.copyWith(
-                name: nameCtrl.text.trim(),
-                code: codeCtrl.text.trim().toUpperCase(),
-                coefficient: coef,
-                teacherName: teacherCtrl.text.trim(),
-              );
-              await DatabaseHelper.instance.updateSubject(updated);
-              if (mounted) {
-                if (ctx.mounted) Navigator.pop(ctx);
-                _loadSubjects();
-              }
+          TextButton.icon(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _confirmDeleteSubject(sub);
             },
-            child: const Text("Mettre à jour"),
+            icon: const Icon(Icons.delete_outline, size: 16, color: AppColors.error),
+            label: const Text("Supprimer", style: TextStyle(color: AppColors.error)),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text("Annuler"),
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton.icon(
+                icon: const Icon(Icons.check, size: 16),
+                label: const Text("Mettre à jour"),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: primaryColor,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                onPressed: () async {
+                  final name = nameCtrl.text.trim();
+                  if (name.isEmpty) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text("Le nom de la matière est obligatoire."),
+                        backgroundColor: AppColors.error,
+                      ),
+                    );
+                    return;
+                  }
+                  final coef = double.tryParse(coefCtrl.text.replaceAll(',', '.')) ?? sub.coefficient;
+                  final updated = sub.copyWith(
+                    name: name,
+                    code: codeCtrl.text.trim().toUpperCase(),
+                    coefficient: coef,
+                    teacherName: teacherCtrl.text.trim(),
+                  );
+                  await DatabaseHelper.instance.updateSubject(updated);
+                  if (mounted) {
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    _loadSubjects();
+                    widget.onSettingsUpdated();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text("Matière '${updated.name}' mise à jour avec succès."),
+                        backgroundColor: AppColors.success,
+                      ),
+                    );
+                  }
+                },
+              ),
+            ],
           ),
         ],
       ),
@@ -1464,49 +1915,181 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
           ),
           const SizedBox(height: 16),
           Expanded(
-            child: ListView.separated(
-              itemCount: widget.exams.length,
-              separatorBuilder: (context, index) => const Divider(height: 1),
-              itemBuilder: (context, index) {
-                final ex = widget.exams[index];
-                final isActive = ex.id == widget.activeExam?.id;
+            child: widget.exams.isEmpty
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.event_busy_rounded, size: 48, color: Colors.grey.shade400),
+                        const SizedBox(height: 12),
+                        const Text("Aucune session d'examen configurée.", style: TextStyle(color: AppColors.textSecondary)),
+                      ],
+                    ),
+                  )
+                : ListView.separated(
+                    itemCount: widget.exams.length,
+                    separatorBuilder: (context, index) => const Divider(height: 1),
+                    itemBuilder: (context, index) {
+                      final ex = widget.exams[index];
+                      final isActive = ex.id == widget.activeExam?.id;
 
-                return ListTile(
-                  dense: true,
-                  leading: Icon(
-                    isActive ? Icons.check_circle : Icons.radio_button_unchecked,
-                    color: isActive ? Colors.green : Colors.grey,
-                  ),
-                  title: Text(ex.title, style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text("Session: ${ex.sessionDate} • Année: ${ex.academicYear}"),
-                  trailing: isActive
-                      ? const Chip(label: Text("Active", style: TextStyle(fontSize: 10)))
-                      : ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: primaryColor,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          ),
-                          onPressed: () async {
-                            await DatabaseHelper.instance.setActiveExam(ex.id!, ex.academicYear);
-                            widget.onExamChanged(ex.copyWith(isActive: true));
-                            widget.onSettingsUpdated();
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text("Session '${ex.title}' (${ex.sessionDate}) activée avec succès !"),
-                                  backgroundColor: AppColors.success,
-                                ),
-                              );
-                            }
-                          },
-                          child: const Text("Activer"),
+                      return ListTile(
+                        dense: true,
+                        leading: Icon(
+                          isActive ? Icons.check_circle : Icons.radio_button_unchecked,
+                          color: isActive ? Colors.green : Colors.grey,
                         ),
-                );
-              },
-            ),
+                        title: Text(ex.title, style: const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text("Session: ${ex.sessionDate} • Année: ${ex.academicYear}"),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (isActive)
+                              const Chip(label: Text("Active", style: TextStyle(fontSize: 10)))
+                            else
+                              ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: primaryColor,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                ),
+                                onPressed: () async {
+                                  await DatabaseHelper.instance.setActiveExam(ex.id!, ex.academicYear);
+                                  widget.onExamChanged(ex.copyWith(isActive: true));
+                                  widget.onSettingsUpdated();
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text("Session '${ex.title}' (${ex.sessionDate}) activée avec succès !"),
+                                        backgroundColor: AppColors.success,
+                                      ),
+                                    );
+                                  }
+                                },
+                                child: const Text("Activer"),
+                              ),
+                            const SizedBox(width: 8),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.error),
+                              tooltip: "Supprimer cette session",
+                              onPressed: () => _confirmDeleteExam(ex),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteExam(Exam ex) async {
+    final marksCount = await DatabaseHelper.instance.getMarksCountForExam(ex.id!);
+    if (!mounted) return;
+
+    bool confirmChecked = marksCount == 0;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          title: Row(
+            children: [
+              const Icon(Icons.warning_amber_rounded, color: AppColors.error),
+              const SizedBox(width: 8),
+              Expanded(child: Text("Supprimer '${ex.title}' ?")),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text("Voulez-vous supprimer la session d'examen '${ex.title}' (${ex.sessionDate}) de l'année ${ex.academicYear} ?"),
+              const SizedBox(height: 12),
+              if (marksCount > 0) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.red.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.red.shade200),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.error_outline, color: AppColors.error, size: 20),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              "Garde-fou : $marksCount notes d'élèves enregistrées !",
+                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: AppColors.error),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        "Toutes les notes et délibérations saisies dans cette session seront effacées.",
+                        style: TextStyle(fontSize: 11.5, color: AppColors.textPrimary),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                InkWell(
+                  onTap: () => setDlgState(() => confirmChecked = !confirmChecked),
+                  child: Row(
+                    children: [
+                      Checkbox(
+                        value: confirmChecked,
+                        activeColor: AppColors.error,
+                        onChanged: (v) => setDlgState(() => confirmChecked = v ?? false),
+                      ),
+                      const Expanded(
+                        child: Text(
+                          "Je confirme la suppression de cette session et de ses notes.",
+                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: AppColors.error),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ] else ...[
+                const Text(
+                  "Cette session ne contient aucune note enregistrée. Elle peut être supprimée sans risque.",
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Annuler")),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: Colors.white),
+              onPressed: !confirmChecked
+                  ? null
+                  : () async {
+                      Navigator.pop(ctx);
+                      await DatabaseHelper.instance.deleteExam(ex.id!);
+                      if (mounted) {
+                        widget.onSettingsUpdated();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text("Session '${ex.title}' supprimée avec succès."),
+                            backgroundColor: AppColors.success,
+                          ),
+                        );
+                      }
+                    },
+              child: const Text("Supprimer"),
+            ),
+          ],
+        ),
       ),
     );
   }

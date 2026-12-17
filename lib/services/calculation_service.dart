@@ -28,6 +28,7 @@ class CalculationService {
   static String getAppreciation(double? score, bool isAbsent) {
     if (isAbsent) return "Absent";
     if (score == null) return "Non noté";
+    if (score < 0.0 || score > 20.0) return "⚠️ Invalide (>20)";
     if (score >= 16.0) return "Très Bien";
     if (score >= 14.0) return "Bien";
     if (score >= 12.0) return "Assez Bien";

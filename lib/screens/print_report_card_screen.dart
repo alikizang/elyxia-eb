@@ -6,8 +6,10 @@ import '../models/app_settings.dart';
 import '../models/exam.dart';
 import '../models/school_class.dart';
 import '../models/student_result.dart';
+import '../services/file_service.dart';
 import '../services/pdf_service.dart';
 import '../theme/app_colors.dart';
+import '../widgets/fullscreen_pdf_viewer.dart';
 
 class PrintReportCardScreen extends StatefulWidget {
   final AppSettings settings;
@@ -72,6 +74,90 @@ class _PrintReportCardScreenState extends State<PrintReportCardScreen> {
     setState(() {
       _zoomWidth = 650;
     });
+  }
+
+  Future<void> _savePdfToFile() async {
+    try {
+      final fileName = _isBatchMode
+          ? "Releves_${widget.schoolClass.name.replaceAll(' ', '_')}_${widget.exam.title.replaceAll(' ', '_')}.pdf"
+          : "Releve_${_selectedStudent?.student.tableNumber}_${_selectedStudent?.student.fullName.replaceAll(' ', '_')}.pdf";
+
+      final bytes = _isBatchMode
+          ? await PdfService.generateBatchReportCards(
+              settings: widget.settings,
+              exam: widget.exam,
+              results: widget.results,
+              applySignatures: _includeSignatures,
+            )
+          : await PdfService.generateSingleReportCard(
+              settings: widget.settings,
+              exam: widget.exam,
+              result: _selectedStudent ?? widget.results.first,
+              applySignatures: _includeSignatures,
+            );
+
+      final savedPath = await FileService.saveFile(
+        dialogTitle: "Enregistrer le relevé de notes en PDF",
+        fileName: fileName,
+        bytes: bytes,
+      );
+
+      if (savedPath != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Relevé de notes PDF enregistré avec succès : $savedPath"),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Erreur lors de l'enregistrement PDF : $e"),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  void _openFullscreen() {
+    final title = _isBatchMode
+        ? "Relevés de Notes A5 — ${widget.schoolClass.name}"
+        : "Relevé de Notes A5 — ${_selectedStudent?.student.fullName ?? ''}";
+    final subtitle = "${widget.exam.title} • Format standard officiel A5 Portrait • Signatures : ${_includeSignatures ? 'Activées' : 'Désactivées'}";
+    final fileName = _isBatchMode
+        ? "Releves_${widget.schoolClass.name.replaceAll(' ', '_')}_${widget.exam.title.replaceAll(' ', '_')}.pdf"
+        : "Releve_${_selectedStudent?.student.tableNumber}_${_selectedStudent?.student.fullName.replaceAll(' ', '_')}.pdf";
+
+    FullscreenPdfViewer.open(
+      context: context,
+      title: title,
+      subtitle: subtitle,
+      pdfFileName: fileName,
+      initialPageFormat: PdfPageFormat.a5,
+      primaryColor: AppColors.fromHex(widget.settings.primaryColorHex),
+      buildPdf: (format) async {
+        if (_isBatchMode) {
+          return PdfService.generateBatchReportCards(
+            settings: widget.settings,
+            exam: widget.exam,
+            results: widget.results,
+            applySignatures: _includeSignatures,
+          );
+        } else {
+          return PdfService.generateSingleReportCard(
+            settings: widget.settings,
+            exam: widget.exam,
+            result: _selectedStudent ?? widget.results.first,
+            applySignatures: _includeSignatures,
+          );
+        }
+      },
+    );
   }
 
   @override
@@ -169,6 +255,33 @@ class _PrintReportCardScreenState extends State<PrintReportCardScreen> {
                             ),
                             onPressed: _resetZoom,
                             child: const Text("100%", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          ),
+                          Container(height: 18, width: 1, color: AppColors.border, margin: const EdgeInsets.symmetric(horizontal: 6)),
+                          ElevatedButton.icon(
+                            icon: const Icon(Icons.download_rounded, size: 16),
+                            label: const Text("Enregistrer PDF", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            onPressed: _savePdfToFile,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.white,
+                              foregroundColor: primaryColor,
+                              side: BorderSide(color: primaryColor),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                              elevation: 0,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          ElevatedButton.icon(
+                            icon: const Icon(Icons.fullscreen_rounded, size: 16),
+                            label: const Text("Plein écran", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            onPressed: _openFullscreen,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: primaryColor,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                              elevation: 0,
+                            ),
                           ),
                         ],
                       ),
@@ -349,6 +462,16 @@ class _PrintReportCardScreenState extends State<PrintReportCardScreen> {
                   canChangePageFormat: false,
                   canChangeOrientation: false,
                   canDebug: false,
+                  actions: [
+                    PdfPreviewAction(
+                      icon: const Icon(Icons.download_rounded),
+                      onPressed: (context, build, pageFormat) => _savePdfToFile(),
+                    ),
+                    PdfPreviewAction(
+                      icon: const Icon(Icons.fullscreen_rounded),
+                      onPressed: (context, build, pageFormat) => _openFullscreen(),
+                    ),
+                  ],
                   pdfFileName: _isBatchMode
                       ? "Releves_${widget.schoolClass.name.replaceAll(' ', '_')}_${widget.exam.title.replaceAll(' ', '_')}.pdf"
                       : "Releve_${_selectedStudent?.student.tableNumber}_${_selectedStudent?.student.fullName.replaceAll(' ', '_')}.pdf",

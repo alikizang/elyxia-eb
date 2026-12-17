@@ -54,6 +54,13 @@ class DatabaseHelper {
     }
 
     final path = p.join(ebDir.path, filePath);
+    final dbFile = File(path);
+    if (await dbFile.exists() && await dbFile.length() == 0) {
+      try {
+        await dbFile.delete();
+      } catch (_) {}
+    }
+
     final db = await openDatabase(
       path,
       version: 2,
@@ -87,7 +94,13 @@ class DatabaseHelper {
         jury_president_title TEXT NOT NULL,
         primary_color TEXT NOT NULL DEFAULT '#22577A',
         accent_color TEXT NOT NULL DEFAULT '#3BCC97',
-        logo_base64 TEXT
+        logo_base64 TEXT,
+        director_signature_base64 TEXT,
+        jury_signature_base64 TEXT,
+        school_stamp_base64 TEXT,
+        auto_apply_director_sig INTEGER NOT NULL DEFAULT 1,
+        auto_apply_jury_sig INTEGER NOT NULL DEFAULT 0,
+        auto_apply_stamp INTEGER NOT NULL DEFAULT 1
       )
     ''');
 
@@ -281,6 +294,30 @@ class DatabaseHelper {
     await _safeAddColumn(db, 'settings', 'auto_apply_jury_sig', "INTEGER NOT NULL DEFAULT 0");
     await _safeAddColumn(db, 'settings', 'auto_apply_stamp', "INTEGER NOT NULL DEFAULT 1");
 
+    // Seed paramètres par défaut si vide
+    final settingsRows = await db.rawQuery('SELECT COUNT(*) as count FROM settings');
+    final settingsCount = (settingsRows.first['count'] as num?)?.toInt() ?? 0;
+    if (settingsCount == 0) {
+      final defaultSettings = AppSettings(
+        schoolName: "COMPLEXE SCOLAIRE LES VICTORIEUX",
+        schoolSubTitle: "Lycée Privé Laïc — BAC 1 & BAC 2",
+        schoolSlogan: "Discipline - Travail - Succès",
+        schoolAddress: "Zopomahé, Sanguéra",
+        schoolPoBox: "23 BP 124 Lomé-TOGO",
+        schoolCity: "Lomé",
+        schoolPhone: "+228 90 41 07 07 / 90 12 34 56",
+        schoolEmail: "direction@lesvictorieux.tg",
+        academicYear: "2025-2026",
+        republicHeader: "RÉPUBLIQUE TOGOLAISE\nTravail - Liberté - Patrie\nMINISTÈRE DE L'EDUCATION NATIONALE",
+        directorTitle: "Le Directeur / Chef d'Établissement",
+        directorName: "Direction Générale",
+        juryPresidentTitle: "Le Président du Jury",
+        primaryColorHex: "#22577A",
+        accentColorHex: "#3BCC97",
+      );
+      await db.insert('settings', defaultSettings.toMap());
+    }
+
     // Colonnes dynamiques dans 'students'
     await _safeAddColumn(db, 'students', 'is_repeater', "INTEGER NOT NULL DEFAULT 0");
     await _safeAddColumn(db, 'students', 'academic_year', "TEXT NOT NULL DEFAULT '2025-2026'");
@@ -311,7 +348,7 @@ class DatabaseHelper {
       schoolSlogan: "Discipline - Travail - Succès",
       schoolAddress: "Zopomahé, Sanguéra",
       schoolPoBox: "23 BP 124 Lomé-TOGO",
-      schoolCity: "Lomé - TOGO",
+      schoolCity: "Lomé",
       schoolPhone: "+228 90 41 07 07 / 90 12 34 56",
       schoolEmail: "direction@lesvictorieux.tg",
       academicYear: "2025-2026",
@@ -568,9 +605,58 @@ class DatabaseHelper {
     );
   }
 
-  Future<void> deleteAcademicYear(int id) async {
+  Future<Map<String, int>> getAcademicYearStats(String yearName) async {
     final db = await database;
-    await db.delete('academic_years', where: 'id = ?', whereArgs: [id]);
+    final studentRes = await db.rawQuery(
+      'SELECT COUNT(*) as count FROM students WHERE academic_year = ?',
+      [yearName],
+    );
+    final examRes = await db.rawQuery(
+      'SELECT COUNT(*) as count FROM exams WHERE academic_year = ?',
+      [yearName],
+    );
+    final marksRes = await db.rawQuery('''
+      SELECT COUNT(m.id) as count FROM marks m
+      INNER JOIN exams e ON m.exam_id = e.id
+      WHERE e.academic_year = ?
+    ''', [yearName]);
+
+    return {
+      'students': (studentRes.first['count'] as num?)?.toInt() ?? 0,
+      'exams': (examRes.first['count'] as num?)?.toInt() ?? 0,
+      'marks': (marksRes.first['count'] as num?)?.toInt() ?? 0,
+    };
+  }
+
+  Future<void> deleteAcademicYear(int id, {String? yearName}) async {
+    final db = await database;
+    String? name = yearName;
+    if (name == null) {
+      final res = await db.query('academic_years', where: 'id = ?', whereArgs: [id], limit: 1);
+      if (res.isNotEmpty) {
+        name = res.first['name'] as String?;
+      }
+    }
+
+    await db.transaction((txn) async {
+      if (name != null && name.isNotEmpty) {
+        // Supprimer toutes les notes liées aux examens de cette année
+        await txn.rawDelete('''
+          DELETE FROM marks WHERE exam_id IN (
+            SELECT id FROM exams WHERE academic_year = ?
+          )
+        ''', [name]);
+
+        // Supprimer les examens de cette année
+        await txn.delete('exams', where: 'academic_year = ?', whereArgs: [name]);
+
+        // Supprimer les élèves enregistrés sous cette année
+        await txn.delete('students', where: 'academic_year = ?', whereArgs: [name]);
+      }
+
+      // Supprimer l'année académique elle-même
+      await txn.delete('academic_years', where: 'id = ?', whereArgs: [id]);
+    });
   }
 
   // ==================== UTILISATEURS & AUTH ====================
@@ -665,9 +751,18 @@ class DatabaseHelper {
     await db.update('subjects', subject.toMap(), where: 'id = ?', whereArgs: [subject.id]);
   }
 
+  Future<int> getMarksCountForSubject(int subjectId) async {
+    final db = await database;
+    final res = await db.rawQuery('SELECT COUNT(*) as count FROM marks WHERE subject_id = ?', [subjectId]);
+    return (res.first['count'] as num?)?.toInt() ?? 0;
+  }
+
   Future<void> deleteSubject(int id) async {
     final db = await database;
-    await db.delete('subjects', where: 'id = ?', whereArgs: [id]);
+    await db.transaction((txn) async {
+      await txn.delete('marks', where: 'subject_id = ?', whereArgs: [id]);
+      await txn.delete('subjects', where: 'id = ?', whereArgs: [id]);
+    });
   }
 
   // ==================== STUDENTS ====================
@@ -778,10 +873,19 @@ class DatabaseHelper {
     required int targetClassId,
     required String targetAcademicYear,
     bool autoRenumber = true,
+    bool? isRepeaterOverride,
   }) async {
     final db = await database;
     int nextTableNum = 1;
     final existing = await getStudentsForClass(targetClassId, academicYear: targetAcademicYear);
+    final existingMatricules = existing
+        .map((e) => e.matricule.trim().toUpperCase())
+        .where((m) => m.isNotEmpty)
+        .toSet();
+    final existingNames = existing
+        .map((e) => "${e.lastName.trim().toUpperCase()}#${e.firstName.trim().toUpperCase()}")
+        .toSet();
+
     if (existing.isNotEmpty) {
       for (final s in existing) {
         final parsed = int.tryParse(s.tableNumber);
@@ -792,25 +896,40 @@ class DatabaseHelper {
     }
 
     final batch = db.batch();
+    int insertedCount = 0;
     for (int i = 0; i < students.length; i++) {
       final s = students[i];
-      final tableNum = autoRenumber ? (nextTableNum + i).toString().padLeft(3, '0') : s.tableNumber;
+      // Ignorer les doublons déjà présents dans la classe cible de cette année
+      if (s.matricule.trim().isNotEmpty && existingMatricules.contains(s.matricule.trim().toUpperCase())) {
+        continue;
+      }
+      final nameKey = "${s.lastName.trim().toUpperCase()}#${s.firstName.trim().toUpperCase()}";
+      if (existingNames.contains(nameKey)) {
+        continue;
+      }
+
+      final tableNum = autoRenumber ? (nextTableNum + insertedCount).toString().padLeft(3, '0') : s.tableNumber;
+      final finalRepeater = isRepeaterOverride ?? s.isRepeater;
+
       final newStudent = Student(
         classId: targetClassId,
-        matricule: s.matricule,
+        matricule: s.matricule.trim(),
         tableNumber: tableNum,
-        lastName: s.lastName,
-        firstName: s.firstName,
+        lastName: s.lastName.trim(),
+        firstName: s.firstName.trim(),
         gender: s.gender,
         birthDate: s.birthDate,
         birthPlace: s.birthPlace,
-        isRepeater: s.isRepeater,
+        isRepeater: finalRepeater,
         academicYear: targetAcademicYear,
       );
       batch.insert('students', newStudent.toMap());
+      insertedCount++;
     }
-    await batch.commit(noResult: true);
-    return students.length;
+    if (insertedCount > 0) {
+      await batch.commit(noResult: true);
+    }
+    return insertedCount;
   }
 
   // ==================== EXAMS ====================
@@ -869,9 +988,18 @@ class DatabaseHelper {
     });
   }
 
+  Future<int> getMarksCountForExam(int examId) async {
+    final db = await database;
+    final res = await db.rawQuery('SELECT COUNT(*) as count FROM marks WHERE exam_id = ?', [examId]);
+    return (res.first['count'] as num?)?.toInt() ?? 0;
+  }
+
   Future<void> deleteExam(int id) async {
     final db = await database;
-    await db.delete('exams', where: 'id = ?', whereArgs: [id]);
+    await db.transaction((txn) async {
+      await txn.delete('marks', where: 'exam_id = ?', whereArgs: [id]);
+      await txn.delete('exams', where: 'id = ?', whereArgs: [id]);
+    });
   }
 
   // ==================== MARKS ====================
@@ -886,6 +1014,9 @@ class DatabaseHelper {
   }
 
   Future<void> saveOrUpdateMark(Mark mark) async {
+    if (mark.score != null && (mark.score! < 0.0 || mark.score! > 20.0)) {
+      throw ArgumentError("Garde-fou : La note ${mark.score}/20 est invalide. Le barème officiel est de 0 à 20.");
+    }
     final db = await database;
     await db.rawInsert('''
       INSERT INTO marks (exam_id, student_id, subject_id, score, is_absent)
@@ -903,6 +1034,11 @@ class DatabaseHelper {
   }
 
   Future<void> saveMarksBatch(List<Mark> marksList) async {
+    for (final m in marksList) {
+      if (m.score != null && (m.score! < 0.0 || m.score! > 20.0)) {
+        throw ArgumentError("Garde-fou : La note ${m.score}/20 est invalide. Le barème officiel est de 0 à 20.");
+      }
+    }
     final db = await database;
     final batch = db.batch();
     for (final m in marksList) {

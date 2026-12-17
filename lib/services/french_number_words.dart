@@ -70,7 +70,7 @@ class FrenchNumberWords {
   ///     12.0 -> "douze"
   ///     14.25 -> "quatorze virgule vingt-cinq"
   static String convertAverage(double? value) {
-    if (value == null) return "-";
+    if (value == null || value.isNaN || value.isInfinite) return "-";
     if (value < 0 || value > 20) return value.toStringAsFixed(2);
 
     final rounded = (value * 100).round() / 100.0;

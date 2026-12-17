@@ -1,7 +1,7 @@
 import 'dart:convert' show utf8;
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../data/database_helper.dart';
 import '../models/app_settings.dart';
@@ -14,6 +14,7 @@ import '../services/calculation_service.dart';
 import '../services/csv_service.dart';
 import '../services/excel_service.dart';
 import '../services/file_service.dart';
+import '../services/pdf_service.dart';
 import '../theme/app_colors.dart';
 
 class MarksEntryScreen extends StatefulWidget {
@@ -133,8 +134,176 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
     }
   }
 
+  /// Détecte toutes les notes extravagantes (> 20 ou < 0) actuellement saisies
+  List<Map<String, dynamic>> _getInvalidMarks() {
+    final list = <Map<String, dynamic>>[];
+    for (final s in widget.students) {
+      final sid = s.id;
+      if (sid == null || (_absentStates[sid] ?? false)) continue;
+      final text = _controllers[sid]?.text.trim().replaceAll(',', '.') ?? '';
+      if (text.isEmpty) continue;
+      final val = double.tryParse(text);
+      if (val != null && (val < 0.0 || val > 20.0)) {
+        list.add({
+          'student': s,
+          'score': val,
+        });
+      }
+    }
+    return list;
+  }
+
+  /// Alerte modale bloquante empêchant l'enregistrement de notes hors barème
+  void _showInvalidMarksDialog(List<Map<String, dynamic>> invalidMarks) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.warning_rounded, color: AppColors.error, size: 28),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                "Garde-Fou : Notes Extravagantes Détectées !",
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.error),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 520,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.red.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.red.shade200),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.info_outline, color: AppColors.error, size: 22),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        "Attention : Le barème officiel est strictement sur 20 points. ${invalidMarks.length} note(s) saisie(s) dépassent la note maximale de 20/20 ou sont négatives.",
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: AppColors.error),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                "L'enregistrement est bloqué. Veuillez corriger les notes suivantes :",
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+              ),
+              const SizedBox(height: 10),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 220),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: invalidMarks.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 6),
+                  itemBuilder: (context, index) {
+                    final item = invalidMarks[index];
+                    final student = item['student'] as Student;
+                    final score = item['score'] as double;
+
+                    return Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade50,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: Colors.red.shade300),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.grey.shade200,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  "Table ${student.tableNumber}",
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                student.fullName,
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                            ],
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.red.shade100,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: AppColors.error),
+                            ),
+                            child: Text(
+                              "${score % 1 == 0 ? score.toInt() : score.toStringAsFixed(2)} / 20",
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.error),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          ElevatedButton.icon(
+            icon: const Icon(Icons.edit_note_rounded, size: 18),
+            label: const Text("Corriger les notes"),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            onPressed: () {
+              Navigator.pop(ctx);
+              if (invalidMarks.isNotEmpty) {
+                final firstStudent = invalidMarks.first['student'] as Student;
+                if (firstStudent.id != null) {
+                  _focusNodes[firstStudent.id]?.requestFocus();
+                }
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _saveAllMarks() async {
     if (_selectedSubject == null) return;
+
+    // GARDE-FOU STRICT : Interdiction absolue d'enregistrer des notes > 20
+    final invalidMarks = _getInvalidMarks();
+    if (invalidMarks.isNotEmpty) {
+      try {
+        SystemSound.play(SystemSoundType.alert);
+      } catch (_) {}
+      _showInvalidMarksDialog(invalidMarks);
+      return;
+    }
+
     setState(() => _isSaving = true);
 
     final marksToSave = <Mark>[];
@@ -213,6 +382,78 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
     }
   }
 
+  Future<void> _exportMarksToPdf() async {
+    if (_selectedSubject == null) return;
+
+    try {
+      final settings = widget.settings ?? await DatabaseHelper.instance.getSettings();
+
+      // Collecter les notes actuelles depuis les contrôleurs et les états d'absence
+      final Map<int, double?> marksMap = {};
+      final Map<int, bool> absentMap = {};
+
+      for (final s in widget.students) {
+        if (s.id == null) continue;
+        final sid = s.id!;
+        final isAbs = _absentStates[sid] ?? false;
+        absentMap[sid] = isAbs;
+
+        if (isAbs) {
+          marksMap[sid] = null;
+        } else {
+          final text = _controllers[sid]?.text.replaceAll(',', '.').trim() ?? '';
+          if (text.isNotEmpty) {
+            marksMap[sid] = double.tryParse(text);
+          } else {
+            marksMap[sid] = null;
+          }
+        }
+      }
+
+      final bytes = await PdfService.generateSubjectMarksReport(
+        settings: settings,
+        exam: widget.exam,
+        schoolClass: widget.schoolClass,
+        subject: _selectedSubject!,
+        students: widget.students,
+        marksByStudentId: marksMap,
+        absentByStudentId: absentMap,
+        applySignatures: true,
+      );
+
+      final subjectClean = _cleanFileName(_selectedSubject!.name);
+      final classClean = _cleanFileName(widget.schoolClass.name);
+      final examClean = _cleanFileName(widget.exam.title);
+      final fileName = "Notes_${subjectClean}_${classClean}_$examClean.pdf";
+
+      final savedPath = await FileService.saveFile(
+        dialogTitle: "Enregistrer la fiche de notes en PDF",
+        fileName: fileName,
+        bytes: bytes,
+      );
+
+      if (savedPath != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Fiche de notes PDF enregistrée avec succès : $savedPath"),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Erreur lors de l'exportation PDF : $e"),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _importMarks({required bool isExcel}) async {
     if (_selectedSubject == null) return;
 
@@ -246,6 +487,7 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
       }
 
       int matchedCount = 0;
+      final invalidImportedNotes = <String>[];
       for (final entry in entries) {
         Student? matchedStudent;
         if (entry.tableNumber.isNotEmpty) {
@@ -280,6 +522,9 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
           if (entry.isAbsent) {
             _controllers[sid]?.text = '';
           } else if (entry.score != null) {
+            if (entry.score! < 0.0 || entry.score! > 20.0) {
+              invalidImportedNotes.add("${matchedStudent.fullName} (${entry.score} / 20)");
+            }
             _controllers[sid]?.text = entry.score! % 1 == 0
                 ? entry.score!.toInt().toString()
                 : entry.score!.toStringAsFixed(2);
@@ -302,15 +547,77 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
             ),
           );
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                "$matchedCount note(s) chargée(s) avec succès pour '${_selectedSubject!.name}' ! Cliquez sur 'Enregistrer les Notes' pour sauvegarder.",
+          if (invalidImportedNotes.isNotEmpty) {
+            try {
+              SystemSound.play(SystemSoundType.alert);
+            } catch (_) {}
+            showDialog(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                title: const Row(
+                  children: [
+                    Icon(Icons.warning_amber_rounded, color: AppColors.error, size: 26),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        "Garde-Fou : Notes Hors Barème Détectées !",
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppColors.error),
+                      ),
+                    ),
+                  ],
+                ),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "$matchedCount note(s) ont été importées, mais ${invalidImportedNotes.length} note(s) dépassent le barème légal de 20/20 :",
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.red.shade200),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: invalidImportedNotes
+                            .take(6)
+                            .map((item) => Text("• $item", style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.error, fontSize: 12)))
+                            .toList(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      "Ces notes ont été surlignées en rouge dans le tableau. L'enregistrement est bloqué tant qu'elles ne sont pas rectifiées.",
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                    ),
+                  ],
+                ),
+                actions: [
+                  ElevatedButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: Colors.white),
+                    child: const Text("Compris, je vais corriger"),
+                  ),
+                ],
               ),
-              backgroundColor: AppColors.success,
-              duration: const Duration(seconds: 4),
-            ),
-          );
+            );
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  "$matchedCount note(s) chargée(s) avec succès pour '${_selectedSubject!.name}' ! Cliquez sur 'Enregistrer les Notes' pour sauvegarder.",
+                ),
+                backgroundColor: AppColors.success,
+                duration: const Duration(seconds: 4),
+              ),
+            );
+          }
         }
       }
     }
@@ -450,14 +757,16 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
                       ),
                     ),
                   ),
-                  // Menu Modèle de Saisie (Excel / CSV)
+                  // Menu Modèle de Saisie (Excel / CSV / PDF)
                   PopupMenuButton<String>(
-                    tooltip: "Télécharger la fiche de notes pré-remplie",
+                    tooltip: "Télécharger la fiche de notes pré-remplie ou exporter en PDF",
                     onSelected: (val) {
                       if (val == 'xlsx') {
                         _downloadMarksTemplate(isExcel: true);
                       } else if (val == 'csv') {
                         _downloadMarksTemplate(isExcel: false);
+                      } else if (val == 'pdf') {
+                        _exportMarksToPdf();
                       }
                     },
                     itemBuilder: (ctx) => [
@@ -496,6 +805,24 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
                           ],
                         ),
                       ),
+                      const PopupMenuDivider(),
+                      PopupMenuItem(
+                        value: 'pdf',
+                        child: Row(
+                          children: [
+                            Icon(Icons.picture_as_pdf_rounded, size: 18, color: Colors.red.shade700),
+                            const SizedBox(width: 10),
+                            const Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text("Fiche de Notes PDF (.pdf)", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                Text("Document officiel avec notes et signatures", style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
                     child: OutlinedButton.icon(
                       onPressed: null,
@@ -514,6 +841,18 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                       ),
+                    ),
+                  ),
+                  // Bouton direct Exporter Notes PDF
+                  OutlinedButton.icon(
+                    onPressed: _exportMarksToPdf,
+                    icon: const Icon(Icons.picture_as_pdf_rounded, size: 18, color: Colors.red),
+                    label: const Text("Exporter Notes (PDF)"),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.red.shade800,
+                      side: BorderSide(color: Colors.red.shade400),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     ),
                   ),
                   // Menu Importer les Notes (Excel / CSV)
@@ -584,24 +923,37 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
                       ),
                     ),
                   ),
-                  // Bouton Enregistrer
-                  ElevatedButton.icon(
-                    onPressed: (widget.isReadOnly || _isSaving) ? null : _saveAllMarks,
-                    icon: _isSaving
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                          )
-                        : const Icon(Icons.save_rounded, size: 18),
-                    label: Text(_isSaving ? "Enregistrement..." : "Enregistrer les Notes"),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: primaryColor,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                      elevation: 0,
-                    ),
+                  // Bouton Enregistrer avec garde-fou dynamique
+                  Builder(
+                    builder: (context) {
+                      final invalidList = _getInvalidMarks();
+                      final int invalidCount = invalidList.length;
+
+                      return ElevatedButton.icon(
+                        onPressed: (widget.isReadOnly || _isSaving) ? null : _saveAllMarks,
+                        icon: _isSaving
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            : Icon(invalidCount > 0 ? Icons.gpp_bad_rounded : Icons.save_rounded, size: 18),
+                        label: Text(
+                          _isSaving
+                              ? "Enregistrement..."
+                              : (invalidCount > 0
+                                  ? "Bloqué ($invalidCount note${invalidCount > 1 ? 's' : ''} > 20)"
+                                  : "Enregistrer les Notes"),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: invalidCount > 0 ? AppColors.error : primaryColor,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          elevation: 0,
+                        ),
+                      );
+                    },
                   ),
                 ];
 
@@ -671,11 +1023,83 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
                   ),
                 ),
                 Text(
-                  "Note Max : ${maxScore != null ? maxScore.toStringAsFixed(2) : '-'} | Min : ${minScore != null ? minScore.toStringAsFixed(2) : '-'}",
-                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  "Note Max : ${maxScore != null ? (maxScore > 20 ? '⚠️ ${maxScore.toStringAsFixed(2)} (>20)' : maxScore.toStringAsFixed(2)) : '-'} | Min : ${minScore != null ? minScore.toStringAsFixed(2) : '-'}",
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: (maxScore != null && maxScore > 20) ? FontWeight.bold : FontWeight.normal,
+                    color: (maxScore != null && maxScore > 20) ? AppColors.error : AppColors.textSecondary,
+                  ),
                 ),
               ],
             ),
+          ),
+
+          // Bannière d'alerte visible dès qu'une note dépasse 20/20
+          Builder(
+            builder: (context) {
+              final activeInvalidList = _getInvalidMarks();
+              if (activeInvalidList.isEmpty) return const SizedBox.shrink();
+
+              return Container(
+                margin: const EdgeInsets.only(top: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.error, width: 1.5),
+                  boxShadow: [
+                    BoxShadow(color: AppColors.error.withValues(alpha: 0.12), blurRadius: 6, offset: const Offset(0, 2)),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade100,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.warning_amber_rounded, color: AppColors.error, size: 24),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            "GARDE-FOU ACTIVÉ : ${activeInvalidList.length} note(s) dépassent le barème légal de 20/20 !",
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: AppColors.error),
+                          ),
+                          const SizedBox(height: 2),
+                          const Text(
+                            "Toutes les notes surlignées en rouge dans le tableau doivent être rectifiées. L'enregistrement est verrouillé.",
+                            style: TextStyle(fontSize: 12, color: Color(0xFF991B1B)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    ElevatedButton.icon(
+                      icon: const Icon(Icons.search, size: 16),
+                      label: const Text("Aller à l'erreur"),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.error,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      ),
+                      onPressed: () {
+                        if (activeInvalidList.isNotEmpty) {
+                          final s = activeInvalidList.first['student'] as Student;
+                          if (s.id != null) {
+                            _focusNodes[s.id]?.requestFocus();
+                          }
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
 
           const SizedBox(height: 16),
@@ -744,9 +1168,12 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
                               final coef = _selectedSubject?.coefficient ?? 1.0;
                               final points = score != null ? (score * coef) : null;
                               final appreciation = CalculationService.getAppreciation(score, isAbsent);
+                              final isInvalidScore = score != null && (score < 0.0 || score > 20.0);
 
                               return Container(
-                                color: index % 2 == 1 ? AppColors.surfaceSubtle.withValues(alpha: 0.5) : Colors.white,
+                                color: isInvalidScore
+                                    ? const Color(0xFFFEF2F2)
+                                    : (index % 2 == 1 ? AppColors.surfaceSubtle.withValues(alpha: 0.5) : Colors.white),
                                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
                                 child: Row(
                                   children: [
@@ -754,21 +1181,32 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
                                       width: 60,
                                       child: Text(
                                         student.tableNumber,
-                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13,
+                                          color: isInvalidScore ? AppColors.error : AppColors.textPrimary,
+                                        ),
                                       ),
                                     ),
                                     SizedBox(
                                       width: 110,
                                       child: Text(
                                         student.matricule,
-                                        style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                                        style: TextStyle(
+                                          color: isInvalidScore ? AppColors.error : AppColors.textSecondary,
+                                          fontSize: 12,
+                                        ),
                                       ),
                                     ),
                                     Expanded(
                                       flex: 3,
                                       child: Text(
                                         student.fullName,
-                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13,
+                                          color: isInvalidScore ? AppColors.error : AppColors.textPrimary,
+                                        ),
                                       ),
                                     ),
                                     SizedBox(
@@ -814,26 +1252,76 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
                                           fontSize: 14,
                                           color: isAbsent
                                               ? AppColors.textMuted
-                                              : (score != null && score < 10 ? AppColors.error : primaryColor),
+                                              : (isInvalidScore
+                                                  ? AppColors.error
+                                                  : (score != null && score < 10 ? AppColors.error : primaryColor)),
                                         ),
                                         decoration: InputDecoration(
                                           hintText: isAbsent ? "ABSENT" : "Ex: 14.5",
                                           isDense: true,
+                                          filled: isInvalidScore,
+                                          fillColor: isInvalidScore ? Colors.red.shade50 : null,
                                           contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                                           border: OutlineInputBorder(
                                             borderRadius: BorderRadius.circular(6),
-                                            borderSide: const BorderSide(color: AppColors.border),
+                                            borderSide: BorderSide(
+                                              color: isInvalidScore ? AppColors.error : AppColors.border,
+                                              width: isInvalidScore ? 1.8 : 1.0,
+                                            ),
+                                          ),
+                                          enabledBorder: OutlineInputBorder(
+                                            borderRadius: BorderRadius.circular(6),
+                                            borderSide: BorderSide(
+                                              color: isInvalidScore ? AppColors.error : AppColors.border,
+                                              width: isInvalidScore ? 1.8 : 1.0,
+                                            ),
                                           ),
                                           focusedBorder: OutlineInputBorder(
                                             borderRadius: BorderRadius.circular(6),
-                                            borderSide: BorderSide(color: primaryColor, width: 2),
+                                            borderSide: BorderSide(
+                                              color: isInvalidScore ? AppColors.error : primaryColor,
+                                              width: 2,
+                                            ),
                                           ),
                                           suffixText: isAbsent ? null : "/20",
+                                          suffixIcon: isInvalidScore
+                                              ? const Tooltip(
+                                                  message: "Note invalide ! Ne doit pas dépasser 20/20.",
+                                                  child: Icon(Icons.error_outline_rounded, color: AppColors.error, size: 20),
+                                                )
+                                              : null,
                                         ),
                                         onChanged: (text) {
                                           setState(() {}); // Recalcul visuel direct
                                         },
                                         onSubmitted: (_) {
+                                          if (isInvalidScore) {
+                                            try {
+                                              SystemSound.play(SystemSoundType.alert);
+                                            } catch (_) {}
+                                            focusNode.requestFocus();
+                                            ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                                            ScaffoldMessenger.of(context).showSnackBar(
+                                              SnackBar(
+                                                content: Row(
+                                                  children: [
+                                                    const Icon(Icons.warning_amber_rounded, color: Colors.white, size: 24),
+                                                    const SizedBox(width: 10),
+                                                    Expanded(
+                                                      child: Text(
+                                                        "⚠️ Note impossible (${score % 1 == 0 ? score.toInt() : score}/20) pour ${student.fullName} ! Le barème légal ne doit pas dépasser 20/20.",
+                                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                                backgroundColor: AppColors.error,
+                                                behavior: SnackBarBehavior.floating,
+                                                duration: const Duration(seconds: 4),
+                                              ),
+                                            );
+                                            return;
+                                          }
                                           // Aller automatiquement au candidat suivant avec [Entrée] !
                                           if (index + 1 < widget.students.length) {
                                             final nextSid = widget.students[index + 1].id;
@@ -847,10 +1335,22 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
                                     // Points calculés
                                     SizedBox(
                                       width: 100,
-                                      child: Text(
-                                        isAbsent ? "-" : (points != null ? points.toStringAsFixed(2) : "-"),
-                                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: primaryColor),
-                                      ),
+                                      child: isInvalidScore
+                                          ? Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: Colors.red.shade100,
+                                                borderRadius: BorderRadius.circular(4),
+                                              ),
+                                              child: const Text(
+                                                "⚠️ > 20",
+                                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.error),
+                                              ),
+                                            )
+                                          : Text(
+                                              isAbsent ? "-" : (points != null ? points.toStringAsFixed(2) : "-"),
+                                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: primaryColor),
+                                            ),
                                     ),
                                     // Appréciation
                                     Expanded(
@@ -858,19 +1358,24 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                         decoration: BoxDecoration(
-                                          color: isAbsent
-                                              ? AppColors.errorBg
-                                              : (score != null && score >= 10 ? AppColors.successBg : AppColors.surfaceSubtle),
+                                          color: isInvalidScore
+                                              ? Colors.red.shade100
+                                              : (isAbsent
+                                                  ? AppColors.errorBg
+                                                  : (score != null && score >= 10 ? AppColors.successBg : AppColors.surfaceSubtle)),
                                           borderRadius: BorderRadius.circular(4),
+                                          border: isInvalidScore ? Border.all(color: AppColors.error, width: 1.0) : null,
                                         ),
                                         child: Text(
-                                          appreciation,
+                                          isInvalidScore ? "⚠️ HORS BARÈME (> 20)" : appreciation,
                                           style: TextStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.w600,
-                                            color: isAbsent
+                                            color: isInvalidScore
                                                 ? AppColors.error
-                                                : (score != null && score >= 10 ? AppColors.success : AppColors.textSecondary),
+                                                : (isAbsent
+                                                    ? AppColors.error
+                                                    : (score != null && score >= 10 ? AppColors.success : AppColors.textSecondary)),
                                           ),
                                         ),
                                       ),

@@ -387,6 +387,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
   }
 
   Widget _buildNoExamState() {
+    final primaryColor = AppColors.fromHex(_settings?.primaryColorHex);
     return Center(
       child: Container(
         constraints: const BoxConstraints(maxWidth: 520),
@@ -396,7 +397,10 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppColors.border),
-          boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 6, offset: Offset(0, 3))],
+          boxShadow: [
+            BoxShadow(color: primaryColor.withValues(alpha: 0.08), blurRadius: 16, offset: const Offset(0, 6)),
+            const BoxShadow(color: Colors.black12, blurRadius: 6, offset: Offset(0, 3)),
+          ],
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -404,10 +408,10 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.1),
+                color: primaryColor.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.event_note_rounded, size: 48, color: AppColors.primary),
+              child: Icon(Icons.event_note_rounded, size: 48, color: primaryColor),
             ),
             const SizedBox(height: 18),
             Text(
@@ -427,7 +431,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
               label: const Text("Créer une Session d'Examen Blanc"),
               onPressed: _showQuickCreateExamDialog,
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
+                backgroundColor: primaryColor,
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -440,6 +444,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
   }
 
   Widget _buildNoAcademicYearState() {
+    final primaryColor = AppColors.fromHex(_settings?.primaryColorHex);
     return Center(
       child: Container(
         constraints: const BoxConstraints(maxWidth: 520),
@@ -449,7 +454,10 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppColors.border),
-          boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 6, offset: Offset(0, 3))],
+          boxShadow: [
+            BoxShadow(color: primaryColor.withValues(alpha: 0.08), blurRadius: 16, offset: const Offset(0, 6)),
+            const BoxShadow(color: Colors.black12, blurRadius: 6, offset: Offset(0, 3)),
+          ],
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -457,10 +465,10 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.1),
+                color: primaryColor.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.calendar_month_rounded, size: 48, color: AppColors.primary),
+              child: Icon(Icons.calendar_month_rounded, size: 48, color: primaryColor),
             ),
             const SizedBox(height: 18),
             const Text(
@@ -480,7 +488,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
               label: const Text("Créer une Année Académique"),
               onPressed: _showQuickCreateYearDialog,
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
+                backgroundColor: primaryColor,
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -493,6 +501,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
   }
 
   void _showQuickCreateYearDialog() {
+    final primaryColor = AppColors.fromHex(_settings?.primaryColorHex);
     final now = DateTime.now();
     final defaultYear = "${now.year}-${now.year + 1}";
     final yearCtrl = TextEditingController(text: defaultYear);
@@ -516,6 +525,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Annuler")),
           ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: primaryColor, foregroundColor: Colors.white),
             onPressed: () async {
               final name = yearCtrl.text.trim();
               if (name.isEmpty) return;
@@ -534,6 +544,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
   }
 
   Widget _buildNoClassState() {
+    final primaryColor = AppColors.fromHex(_settings?.primaryColorHex);
     return Center(
       child: Container(
         constraints: const BoxConstraints(maxWidth: 520),
@@ -543,7 +554,10 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppColors.border),
-          boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 6, offset: Offset(0, 3))],
+          boxShadow: [
+            BoxShadow(color: primaryColor.withValues(alpha: 0.08), blurRadius: 16, offset: const Offset(0, 6)),
+            const BoxShadow(color: Colors.black12, blurRadius: 6, offset: Offset(0, 3)),
+          ],
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -551,10 +565,10 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.1),
+                color: primaryColor.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.school_outlined, size: 48, color: AppColors.primary),
+              child: Icon(Icons.school_outlined, size: 48, color: primaryColor),
             ),
             const SizedBox(height: 18),
             const Text(
@@ -574,7 +588,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
               label: const Text("Gérer les Classes dans Paramètres"),
               onPressed: () => setState(() => _selectedNavIndex = 6),
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
+                backgroundColor: primaryColor,
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -587,6 +601,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
   }
 
   void _showQuickCreateExamDialog() {
+    final primaryColor = AppColors.fromHex(_settings?.primaryColorHex);
     final titleCtrl = TextEditingController(text: "Examen Blanc Régional N°1");
     final dateCtrl = TextEditingController(text: "Mars ${_selectedYear?.name.split('-').last ?? DateTime.now().year}");
 
@@ -605,6 +620,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Annuler")),
           ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: primaryColor, foregroundColor: Colors.white),
             onPressed: () async {
               final newEx = Exam(
                 title: titleCtrl.text.trim(),

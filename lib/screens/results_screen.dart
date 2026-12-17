@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
+import '../data/database_helper.dart';
 import '../models/app_settings.dart';
 import '../models/exam.dart';
 import '../models/school_class.dart';
@@ -12,6 +13,7 @@ import '../services/calculation_service.dart';
 import '../services/csv_service.dart';
 import '../services/excel_service.dart';
 import '../services/file_service.dart';
+import '../services/pdf_service.dart';
 import '../theme/app_colors.dart';
 
 class ResultsScreen extends StatefulWidget {
@@ -83,7 +85,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
             child: Builder(
               builder: (context) {
                 final actionButtons = <Widget>[
-                  // Menu Exporter Résultats (Excel prioritaire / CSV)
+                  // Menu Exporter Résultats (Excel prioritaire / CSV / PDF)
                   PopupMenuButton<String>(
                     tooltip: "Exporter les délibérations officielles",
                     onSelected: (val) {
@@ -91,6 +93,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
                         _exportXlsx(context);
                       } else if (val == 'csv') {
                         _exportCsv(context);
+                      } else if (val == 'pdf') {
+                        _exportPdf(context);
                       }
                     },
                     itemBuilder: (ctx) => [
@@ -124,6 +128,24 @@ class _ResultsScreenState extends State<ResultsScreen> {
                               children: [
                                 Text("Exporter en CSV (.csv)", style: TextStyle(fontSize: 13)),
                                 Text("Format universel texte délimité", style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuDivider(),
+                      PopupMenuItem(
+                        value: 'pdf',
+                        child: Row(
+                          children: [
+                            Icon(Icons.picture_as_pdf_rounded, size: 18, color: Colors.red.shade700),
+                            const SizedBox(width: 10),
+                            const Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text("Exporter le PV en PDF (.pdf)", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                Text("Procès-verbal officiel avec signatures", style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
                               ],
                             ),
                           ],
@@ -547,6 +569,46 @@ class _ResultsScreenState extends State<ResultsScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
+    }
+  }
+
+  Future<void> _exportPdf(BuildContext context) async {
+    try {
+      final settings = widget.settings ?? await DatabaseHelper.instance.getSettings();
+      final bytes = await PdfService.generatePvReport(
+        settings: settings,
+        exam: widget.exam,
+        schoolClass: widget.schoolClass,
+        subjects: widget.subjects,
+        results: widget.results,
+        applySignatures: true,
+      );
+
+      final savedPath = await FileService.saveFile(
+        dialogTitle: "Enregistrer le Procès-Verbal en PDF",
+        fileName: "PV_Deliberation_${widget.schoolClass.name.replaceAll(' ', '_')}_${widget.exam.title.replaceAll(' ', '_')}.pdf",
+        bytes: bytes,
+      );
+
+      if (savedPath != null && mounted && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Procès-Verbal PDF enregistré avec succès : $savedPath"),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Erreur lors de l'exportation PDF : $e"),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     }
   }
 }

@@ -7,8 +7,10 @@ import '../models/exam.dart';
 import '../models/school_class.dart';
 import '../models/student_result.dart';
 import '../models/subject.dart';
+import '../services/file_service.dart';
 import '../services/pdf_service.dart';
 import '../theme/app_colors.dart';
+import '../widgets/fullscreen_pdf_viewer.dart';
 
 class PrintPvScreen extends StatefulWidget {
   final AppSettings settings;
@@ -50,6 +52,69 @@ class _PrintPvScreenState extends State<PrintPvScreen> {
     setState(() {
       _zoomWidth = 950;
     });
+  }
+
+  Future<void> _savePvToFile() async {
+    try {
+      final fileName = "PV_Deliberation_${widget.schoolClass.name.replaceAll(' ', '_')}_${widget.exam.title.replaceAll(' ', '_')}.pdf";
+      final bytes = await PdfService.generatePvReport(
+        settings: widget.settings,
+        exam: widget.exam,
+        schoolClass: widget.schoolClass,
+        subjects: widget.subjects,
+        results: widget.results,
+        applySignatures: _includeSignatures,
+      );
+
+      final savedPath = await FileService.saveFile(
+        dialogTitle: "Enregistrer le Procès-Verbal en PDF",
+        fileName: fileName,
+        bytes: bytes,
+      );
+
+      if (savedPath != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Procès-Verbal PDF enregistré avec succès : $savedPath"),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Erreur lors de l'enregistrement PDF : $e"),
+            backgroundColor: AppColors.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  void _openFullscreen() {
+    final title = "Procès-Verbal de Délibération — ${widget.schoolClass.name}";
+    final subtitle = "${widget.exam.title} • Format standard officiel A4 Paysage • Signatures : ${_includeSignatures ? 'Activées' : 'Désactivées'}";
+    final fileName = "PV_Deliberation_${widget.schoolClass.name.replaceAll(' ', '_')}_${widget.exam.title.replaceAll(' ', '_')}.pdf";
+
+    FullscreenPdfViewer.open(
+      context: context,
+      title: title,
+      subtitle: subtitle,
+      pdfFileName: fileName,
+      initialPageFormat: PdfPageFormat.a4.landscape,
+      primaryColor: AppColors.fromHex(widget.settings.primaryColorHex),
+      buildPdf: (format) => PdfService.generatePvReport(
+        settings: widget.settings,
+        exam: widget.exam,
+        schoolClass: widget.schoolClass,
+        subjects: widget.subjects,
+        results: widget.results,
+        applySignatures: _includeSignatures,
+      ),
+    );
   }
 
   @override
@@ -174,6 +239,33 @@ class _PrintPvScreenState extends State<PrintPvScreen> {
                             onPressed: _resetZoom,
                             child: const Text("100%", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                           ),
+                          Container(height: 18, width: 1, color: AppColors.border, margin: const EdgeInsets.symmetric(horizontal: 6)),
+                          ElevatedButton.icon(
+                            icon: const Icon(Icons.download_rounded, size: 16),
+                            label: const Text("Enregistrer PDF", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            onPressed: _savePvToFile,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.white,
+                              foregroundColor: primaryColor,
+                              side: BorderSide(color: primaryColor),
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                              elevation: 0,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          ElevatedButton.icon(
+                            icon: const Icon(Icons.fullscreen_rounded, size: 16),
+                            label: const Text("Plein écran", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            onPressed: _openFullscreen,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: primaryColor,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                              elevation: 0,
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -213,6 +305,16 @@ class _PrintPvScreenState extends State<PrintPvScreen> {
                   canChangePageFormat: false,
                   canChangeOrientation: false,
                   canDebug: false,
+                  actions: [
+                    PdfPreviewAction(
+                      icon: const Icon(Icons.download_rounded),
+                      onPressed: (context, build, pageFormat) => _savePvToFile(),
+                    ),
+                    PdfPreviewAction(
+                      icon: const Icon(Icons.fullscreen_rounded),
+                      onPressed: (context, build, pageFormat) => _openFullscreen(),
+                    ),
+                  ],
                   pdfFileName: "PV_Deliberation_${widget.schoolClass.name.replaceAll(' ', '_')}_${widget.exam.title.replaceAll(' ', '_')}.pdf",
                   build: (format) => PdfService.generatePvReport(
                     settings: widget.settings,

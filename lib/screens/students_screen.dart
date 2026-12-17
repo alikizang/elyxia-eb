@@ -300,11 +300,11 @@ class _StudentsScreenState extends State<StudentsScreen> {
                     ),
                   ),
                 ),
-                // Bouton Importer depuis une autre Année
+                // Bouton Promotion / Importation depuis une autre Année
                 OutlinedButton.icon(
                   onPressed: widget.isReadOnly ? null : () => _showImportFromPreviousYearDialog(context),
-                  icon: const Icon(Icons.history_edu_rounded, size: 18),
-                  label: const Text("Importer d'une Année"),
+                  icon: const Icon(Icons.school_outlined, size: 18),
+                  label: const Text("Promotion / Import Année"),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: primaryColor,
                     side: BorderSide(color: primaryColor),
@@ -584,14 +584,78 @@ class _StudentsScreenState extends State<StudentsScreen> {
       return;
     }
 
+    // Récupérer les élèves déjà présents dans la classe cible actuelle pour détecter les doublons
+    final existingInTarget = await db.getStudentsForClass(widget.schoolClass.id!, academicYear: widget.academicYear);
+    final targetMatricules = existingInTarget
+        .map((e) => e.matricule.trim().toUpperCase())
+        .where((m) => m.isNotEmpty)
+        .toSet();
+    final targetNames = existingInTarget
+        .map((e) => "${e.lastName.trim().toUpperCase()}#${e.firstName.trim().toUpperCase()}")
+        .toSet();
+
+    // Détection intelligente de la classe inférieure (ex: Terminale D -> Première D, Première A4 -> Seconde A4)
+    SchoolClass findDefaultSourceClass() {
+      final tName = widget.schoolClass.name.toLowerCase();
+      final tSeries = widget.schoolClass.series.toLowerCase();
+
+      // Si Terminale, chercher Première avec la même série ou même libellé
+      if (tName.contains('terminale') || tName.contains('tle')) {
+        final match = allClasses.where((c) {
+          final n = c.name.toLowerCase();
+          final s = c.series.toLowerCase();
+          return (n.contains('premiere') || n.contains('première') || n.contains('1ere') || n.contains('1ère')) &&
+                 (s == tSeries || n.contains(tSeries));
+        }).firstOrNull;
+        if (match != null) return match;
+      }
+
+      // Si Première, chercher Seconde
+      if (tName.contains('premiere') || tName.contains('première') || tName.contains('1ere') || tName.contains('1ère')) {
+        final match = allClasses.where((c) {
+          final n = c.name.toLowerCase();
+          return n.contains('seconde') || n.contains('2nde');
+        }).firstOrNull;
+        if (match != null) return match;
+      }
+
+      // Si Troisième (3ème), chercher Quatrième (4ème)
+      if (tName.contains('3') || tName.contains('troisieme') || tName.contains('troisième')) {
+        final match = allClasses.where((c) {
+          final n = c.name.toLowerCase();
+          return n.contains('4') || n.contains('quatrieme') || n.contains('quatrième');
+        }).firstOrNull;
+        if (match != null) return match;
+      }
+
+      // Même classe par défaut si trouvée
+      return allClasses.firstWhere((c) => c.id == widget.schoolClass.id, orElse: () => widget.schoolClass);
+    }
+
     final otherYears = allYears.where((y) => y.name != widget.academicYear).toList();
     String sourceYearName = otherYears.isNotEmpty ? otherYears.first.name : allYears.first.name;
-    SchoolClass sourceClass = widget.schoolClass;
+    SchoolClass sourceClass = findDefaultSourceClass();
 
-    List<Student> sourceStudents = await db.getStudentsForClass(sourceClass.id!, academicYear: sourceYearName);
-    Set<int> selectedStudentIds = sourceStudents.where((s) => s.id != null).map((s) => s.id!).toSet();
+    bool isPromotionLevel = sourceClass.id != widget.schoolClass.id;
+    bool markAsNonRepeater = isPromotionLevel; // Par défaut, non-redoublant si promu vers classe supérieure
     bool autoRenumber = true;
     bool isLoadingStudents = false;
+    String searchQuery = "";
+
+    bool isAlreadyInTarget(Student s) {
+      if (s.matricule.trim().isNotEmpty && targetMatricules.contains(s.matricule.trim().toUpperCase())) {
+        return true;
+      }
+      final key = "${s.lastName.trim().toUpperCase()}#${s.firstName.trim().toUpperCase()}";
+      return targetNames.contains(key);
+    }
+
+    List<Student> sourceStudents = await db.getStudentsForClass(sourceClass.id!, academicYear: sourceYearName);
+    // Présélectionner uniquement les élèves non encore présents dans la classe cible
+    Set<int> selectedStudentIds = sourceStudents
+        .where((s) => s.id != null && !isAlreadyInTarget(s))
+        .map((s) => s.id!)
+        .toSet();
 
     if (!context.mounted) return;
 
@@ -606,12 +670,27 @@ class _StudentsScreenState extends State<StudentsScreen> {
             void loadSourceStudents() async {
               setModalState(() => isLoadingStudents = true);
               final loaded = await db.getStudentsForClass(sourceClass.id!, academicYear: sourceYearName);
+              final isPromo = sourceClass.id != widget.schoolClass.id;
               setModalState(() {
                 sourceStudents = loaded;
-                selectedStudentIds = loaded.where((s) => s.id != null).map((s) => s.id!).toSet();
+                isPromotionLevel = isPromo;
+                markAsNonRepeater = isPromo;
+                selectedStudentIds = loaded
+                    .where((s) => s.id != null && !isAlreadyInTarget(s))
+                    .map((s) => s.id!)
+                    .toSet();
                 isLoadingStudents = false;
               });
             }
+
+            final filteredStudents = searchQuery.trim().isEmpty
+                ? sourceStudents
+                : sourceStudents.where((s) {
+                    final q = searchQuery.toLowerCase().trim();
+                    return s.fullName.toLowerCase().contains(q) ||
+                           s.matricule.toLowerCase().contains(q) ||
+                           s.tableNumber.toLowerCase().contains(q);
+                  }).toList();
 
             return AlertDialog(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -623,7 +702,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
                       color: primaryColor.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Icon(Icons.history_edu_rounded, color: primaryColor, size: 22),
+                    child: Icon(Icons.school_rounded, color: primaryColor, size: 24),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -631,11 +710,11 @@ class _StudentsScreenState extends State<StudentsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          "Importer des Candidats d'une Autre Année",
+                          "Promotion & Importation Intelligente d'Élèves",
                           style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                         ),
                         Text(
-                          "Destination : ${widget.schoolClass.name} • Année ${widget.academicYear}",
+                          "Classe cible : ${widget.schoolClass.name} • Année ${widget.academicYear}",
                           style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                         ),
                       ],
@@ -644,11 +723,12 @@ class _StudentsScreenState extends State<StudentsScreen> {
                 ],
               ),
               content: SizedBox(
-                width: 680,
-                height: 480,
+                width: 720,
+                height: 520,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // Sélecteurs Source (Année & Classe)
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
@@ -662,7 +742,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text("Année Scolaire Source :", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.textSecondary)),
+                                const Text("Année Source :", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.textSecondary)),
                                 const SizedBox(height: 4),
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -679,7 +759,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
                                         return DropdownMenuItem<String>(
                                           value: y.name,
                                           child: Text(
-                                            "${y.name} ${y.name == widget.academicYear ? '(Actuelle)' : ''}",
+                                            "${y.name} ${y.name == widget.academicYear ? '(En cours)' : ''}",
                                             style: TextStyle(
                                               fontWeight: y.name != widget.academicYear ? FontWeight.bold : FontWeight.normal,
                                               fontSize: 12.5,
@@ -704,7 +784,25 @@ class _StudentsScreenState extends State<StudentsScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text("Classe Source :", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.textSecondary)),
+                                Row(
+                                  children: [
+                                    const Text("Classe d'Origine (Source) :", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.textSecondary)),
+                                    if (isPromotionLevel) ...[
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                        decoration: BoxDecoration(
+                                          color: Colors.purple.shade50,
+                                          borderRadius: BorderRadius.circular(4),
+                                        ),
+                                        child: Text(
+                                          "Promotion auto",
+                                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.purple.shade700),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
                                 const SizedBox(height: 4),
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -738,44 +836,105 @@ class _StudentsScreenState extends State<StudentsScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
+
+                    // Options intelligentes de promotion
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: primaryColor.withValues(alpha: 0.04),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: primaryColor.withValues(alpha: 0.2)),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: InkWell(
+                              onTap: () => setModalState(() => markAsNonRepeater = !markAsNonRepeater),
+                              child: Row(
+                                children: [
+                                  Checkbox(
+                                    value: markAsNonRepeater,
+                                    activeColor: primaryColor,
+                                    onChanged: (v) => setModalState(() => markAsNonRepeater = v ?? true),
+                                  ),
+                                  const Expanded(
+                                    child: Text(
+                                      "Marquer les élèves admis comme passants (non redoublants en classe supérieure)",
+                                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          InkWell(
+                            onTap: () => setModalState(() => autoRenumber = !autoRenumber),
+                            child: Row(
+                              children: [
+                                Checkbox(
+                                  value: autoRenumber,
+                                  activeColor: primaryColor,
+                                  onChanged: (v) => setModalState(() => autoRenumber = v ?? true),
+                                ),
+                                const Text("N° table consécutifs", style: TextStyle(fontSize: 11.5)),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+
+                    // Barre de recherche et sélection globale
                     Row(
                       children: [
                         Checkbox(
-                          value: sourceStudents.isNotEmpty && selectedStudentIds.length == sourceStudents.length,
-                          tristate: selectedStudentIds.isNotEmpty && selectedStudentIds.length < sourceStudents.length,
+                          value: sourceStudents.isNotEmpty &&
+                              selectedStudentIds.length == sourceStudents.where((s) => !isAlreadyInTarget(s)).length,
+                          tristate: selectedStudentIds.isNotEmpty &&
+                              selectedStudentIds.length < sourceStudents.where((s) => !isAlreadyInTarget(s)).length,
                           activeColor: primaryColor,
-                          onChanged: sourceStudents.isEmpty ? null : (val) {
-                            setModalState(() {
-                              if (val == true) {
-                                selectedStudentIds = sourceStudents.where((s) => s.id != null).map((s) => s.id!).toSet();
-                              } else {
-                                selectedStudentIds.clear();
-                              }
-                            });
-                          },
+                          onChanged: sourceStudents.isEmpty
+                              ? null
+                              : (val) {
+                                  setModalState(() {
+                                    if (val == true) {
+                                      selectedStudentIds = sourceStudents
+                                          .where((s) => s.id != null && !isAlreadyInTarget(s))
+                                          .map((s) => s.id!)
+                                          .toSet();
+                                    } else {
+                                      selectedStudentIds.clear();
+                                    }
+                                  });
+                                },
                         ),
                         Text(
-                          "Sélection : ${selectedStudentIds.length} / ${sourceStudents.length} élèves",
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                          "Sélection : ${selectedStudentIds.length} / ${sourceStudents.length} candidats",
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
                         ),
                         const Spacer(),
-                        InkWell(
-                          onTap: () => setModalState(() => autoRenumber = !autoRenumber),
-                          child: Row(
-                            children: [
-                              Checkbox(
-                                value: autoRenumber,
-                                activeColor: primaryColor,
-                                onChanged: (v) => setModalState(() => autoRenumber = v ?? true),
-                              ),
-                              const Text("Réassigner des N° de table consécutifs", style: TextStyle(fontSize: 11.5)),
-                            ],
+                        SizedBox(
+                          width: 220,
+                          height: 34,
+                          child: TextField(
+                            decoration: InputDecoration(
+                              hintText: "Filtrer nom ou matricule...",
+                              hintStyle: const TextStyle(fontSize: 11),
+                              prefixIcon: const Icon(Icons.search, size: 16),
+                              contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 8),
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
+                            ),
+                            style: const TextStyle(fontSize: 12),
+                            onChanged: (q) => setModalState(() => searchQuery = q),
                           ),
                         ),
                       ],
                     ),
                     const Divider(height: 1),
+
+                    // Liste des élèves
                     Expanded(
                       child: isLoadingStudents
                           ? const Center(child: CircularProgressIndicator())
@@ -794,24 +953,29 @@ class _StudentsScreenState extends State<StudentsScreen> {
                                   ),
                                 )
                               : ListView.separated(
-                                  itemCount: sourceStudents.length,
+                                  itemCount: filteredStudents.length,
                                   separatorBuilder: (context, index) => const Divider(height: 1, color: AppColors.border),
                                   itemBuilder: (context, idx) {
-                                    final s = sourceStudents[idx];
+                                    final s = filteredStudents[idx];
+                                    final alreadyInTarget = isAlreadyInTarget(s);
                                     final isSelected = selectedStudentIds.contains(s.id);
+
                                     return CheckboxListTile(
                                       value: isSelected,
                                       dense: true,
+                                      enabled: !alreadyInTarget,
                                       activeColor: primaryColor,
-                                      onChanged: (val) {
-                                        setModalState(() {
-                                          if (val == true) {
-                                            selectedStudentIds.add(s.id!);
-                                          } else {
-                                            selectedStudentIds.remove(s.id);
-                                          }
-                                        });
-                                      },
+                                      onChanged: alreadyInTarget
+                                          ? null
+                                          : (val) {
+                                              setModalState(() {
+                                                if (val == true) {
+                                                  selectedStudentIds.add(s.id!);
+                                                } else {
+                                                  selectedStudentIds.remove(s.id);
+                                                }
+                                              });
+                                            },
                                       title: Row(
                                         children: [
                                           Container(
@@ -827,9 +991,27 @@ class _StudentsScreenState extends State<StudentsScreen> {
                                           Expanded(
                                             child: Text(
                                               s.fullName,
-                                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 12.5,
+                                                color: alreadyInTarget ? Colors.grey : AppColors.textPrimary,
+                                              ),
                                             ),
                                           ),
+                                          if (alreadyInTarget)
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                              margin: const EdgeInsets.only(right: 6),
+                                              decoration: BoxDecoration(
+                                                color: Colors.green.shade50,
+                                                borderRadius: BorderRadius.circular(4),
+                                                border: Border.all(color: Colors.green.shade200),
+                                              ),
+                                              child: Text(
+                                                "Déjà inscrit",
+                                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.green.shade800),
+                                              ),
+                                            ),
                                           Container(
                                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                             decoration: BoxDecoration(
@@ -876,6 +1058,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
                             targetClassId: widget.schoolClass.id!,
                             targetAcademicYear: widget.academicYear,
                             autoRenumber: autoRenumber,
+                            isRepeaterOverride: markAsNonRepeater ? false : null,
                           );
 
                           widget.onStudentsChanged();
@@ -883,14 +1066,14 @@ class _StudentsScreenState extends State<StudentsScreen> {
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: Text("$count candidat(s) importé(s) avec succès pour l'année ${widget.academicYear} !"),
+                                content: Text("$count candidat(s) importé(s) / promu(s) avec succès dans ${widget.schoolClass.name} pour l'année ${widget.academicYear} !"),
                                 backgroundColor: AppColors.success,
                               ),
                             );
                           }
                         },
-                  icon: const Icon(Icons.download_rounded, size: 18),
-                  label: Text("Importer la Sélection (${selectedStudentIds.length})"),
+                  icon: const Icon(Icons.school_rounded, size: 18),
+                  label: Text("Promouvoir / Importer (${selectedStudentIds.length})"),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: primaryColor,
                     foregroundColor: Colors.white,
