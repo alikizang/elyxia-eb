@@ -62,9 +62,22 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
   @override
   void didUpdateWidget(covariant MarksEntryScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.schoolClass.id != widget.schoolClass.id || oldWidget.exam.id != widget.exam.id) {
+    final classOrExamChanged =
+        oldWidget.schoolClass.id != widget.schoolClass.id || oldWidget.exam.id != widget.exam.id;
+    final listsChanged =
+        oldWidget.students.length != widget.students.length ||
+        oldWidget.subjects.length != widget.subjects.length;
+
+    if (classOrExamChanged || listsChanged) {
       if (widget.subjects.isNotEmpty) {
-        _selectedSubject = widget.subjects.first;
+        final keepCurrent = !classOrExamChanged &&
+            _selectedSubject != null &&
+            widget.subjects.any((s) => s.id == _selectedSubject!.id);
+        _selectedSubject = keepCurrent
+            ? widget.subjects.firstWhere((s) => s.id == _selectedSubject!.id)
+            : widget.subjects.first;
+      } else {
+        _selectedSubject = null;
       }
       _initControllers();
       _loadExistingMarks();
@@ -72,6 +85,12 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
   }
 
   void _initControllers() {
+    for (final c in _controllers.values) {
+      c.dispose();
+    }
+    for (final f in _focusNodes.values) {
+      f.dispose();
+    }
     _controllers.clear();
     _focusNodes.clear();
     _absentStates.clear();
@@ -642,6 +661,214 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
         .replaceAll(RegExp(r'\s+'), '_');
   }
 
+  Future<void> _showGlobalAbsenceDialog() async {
+    if (widget.students.isEmpty || widget.subjects.isEmpty || widget.exam.id == null) return;
+
+    final primaryColor = AppColors.fromHex(widget.settings?.primaryColorHex);
+    final marks = await DatabaseHelper.instance.getMarksForExamAndClass(
+      widget.exam.id!,
+      widget.schoolClass.id!,
+    );
+
+    final marksByKey = <String, Mark>{};
+    for (final m in marks) {
+      marksByKey['${m.studentId}_${m.subjectId}'] = m;
+    }
+
+    final initialTotallyAbsent = <int>{};
+    final partialCounts = <int, int>{};
+    final presentCounts = <int, int>{};
+
+    for (final s in widget.students) {
+      final sid = s.id;
+      if (sid == null) continue;
+      int absCnt = 0;
+      int presCnt = 0;
+      for (final sub in widget.subjects) {
+        final m = marksByKey['${sid}_${sub.id}'];
+        if (m != null && m.isAbsent) {
+          absCnt++;
+        } else if (m != null && m.score != null) {
+          presCnt++;
+        }
+      }
+      partialCounts[sid] = absCnt;
+      presentCounts[sid] = presCnt;
+      if (absCnt == widget.subjects.length) {
+        initialTotallyAbsent.add(sid);
+      }
+    }
+
+    final selectedAbsentIds = Set<int>.from(initialTotallyAbsent);
+
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dlgCtx, setDlgState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          title: Row(
+            children: [
+              Icon(Icons.person_off_outlined, color: AppColors.error, size: 24),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  "Absences Générales (Tout l'Examen)",
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 560,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.orange.shade200),
+                  ),
+                  child: const Text(
+                    "Cochez les candidats totalement absents à l'examen : ils seront marqués ABS dans toutes les matières, exclus du classement, des moyennes de classe, des relevés A5 et du PV.",
+                    style: TextStyle(fontSize: 12, color: AppColors.textPrimary, height: 1.35),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 340),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: widget.students.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (context, index) {
+                      final s = widget.students[index];
+                      final sid = s.id;
+                      if (sid == null) return const SizedBox.shrink();
+                      final isChecked = selectedAbsentIds.contains(sid);
+                      final pres = presentCounts[sid] ?? 0;
+                      final abs = partialCounts[sid] ?? 0;
+
+                      return CheckboxListTile(
+                        value: isChecked,
+                        activeColor: AppColors.error,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        dense: true,
+                        title: Text(
+                          "[${s.tableNumber}] ${s.fullName}",
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: isChecked ? AppColors.error : AppColors.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          isChecked
+                              ? "Sera marqué absent à toutes les matières (${widget.subjects.length}/${widget.subjects.length})"
+                              : (abs > 0
+                                  ? "Absent partiel ($abs matière(s) ABS • $pres note(s))"
+                                  : "$pres note(s) enregistrée(s)"),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: (isChecked || abs > 0) ? Colors.orange.shade900 : AppColors.textSecondary,
+                          ),
+                        ),
+                        onChanged: (val) {
+                          setDlgState(() {
+                            if (val == true) {
+                              selectedAbsentIds.add(sid);
+                            } else {
+                              selectedAbsentIds.remove(sid);
+                            }
+                          });
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text("Annuler"),
+            ),
+            ElevatedButton.icon(
+              icon: const Icon(Icons.check_rounded, size: 18),
+              label: const Text("Appliquer à l'examen"),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: primaryColor,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              onPressed: () async {
+                final marksToUpdate = <Mark>[];
+
+                // Nouveaux absents totaux cochés -> ABS sur toutes les matières
+                for (final sid in selectedAbsentIds) {
+                  for (final sub in widget.subjects) {
+                    if (sub.id == null) continue;
+                    marksToUpdate.add(
+                      Mark(
+                        examId: widget.exam.id!,
+                        studentId: sid,
+                        subjectId: sub.id!,
+                        score: null,
+                        isAbsent: true,
+                      ),
+                    );
+                  }
+                }
+
+                // Décochés alors qu'ils étaient totalement absents -> retirer ABS
+                for (final sid in initialTotallyAbsent) {
+                  if (!selectedAbsentIds.contains(sid)) {
+                    for (final sub in widget.subjects) {
+                      if (sub.id == null) continue;
+                      marksToUpdate.add(
+                        Mark(
+                          examId: widget.exam.id!,
+                          studentId: sid,
+                          subjectId: sub.id!,
+                          score: null,
+                          isAbsent: false,
+                        ),
+                      );
+                    }
+                  }
+                }
+
+                if (marksToUpdate.isNotEmpty) {
+                  await DatabaseHelper.instance.saveMarksBatch(marksToUpdate);
+                }
+
+                if (!mounted) return;
+                if (ctx.mounted) Navigator.pop(ctx);
+                await _loadExistingMarks();
+                widget.onMarksSaved();
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        "Absences générales mises à jour (${selectedAbsentIds.length} candidat(s) absent(s) total).",
+                      ),
+                      backgroundColor: AppColors.success,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (widget.subjects.isEmpty) {
@@ -653,13 +880,17 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
     // Statistiques rapides de la matière sélectionnée
     double sum = 0;
     int gradedCount = 0;
+    int absentCount = 0;
     double? maxScore;
     double? minScore;
 
     for (final s in widget.students) {
       final sid = s.id;
       if (sid == null) continue;
-      if (_absentStates[sid] == true) continue;
+      if (_absentStates[sid] == true) {
+        absentCount++;
+        continue;
+      }
       final val = double.tryParse(_controllers[sid]?.text.replaceAll(',', '.') ?? '');
       if (val != null) {
         sum += val;
@@ -741,10 +972,13 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
                           fontWeight: FontWeight.bold,
                         ),
                         items: widget.subjects.map((sub) {
+                          final coefStr = sub.coefficient % 1 == 0
+                              ? sub.coefficient.toInt().toString()
+                              : sub.coefficient.toStringAsFixed(1);
                           return DropdownMenuItem<Subject>(
                             value: sub,
                             child: Text(
-                              "${sub.name} (Coef: ${sub.coefficient.toInt()})",
+                              "${sub.name} (Coef: $coefStr)",
                             ),
                           );
                         }).toList(),
@@ -923,6 +1157,20 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
                       ),
                     ),
                   ),
+                  // Bouton Absences Générales (Cas 1 : Absent à tout l'examen)
+                  OutlinedButton.icon(
+                    onPressed: widget.isReadOnly ? null : _showGlobalAbsenceDialog,
+                    icon: const Icon(Icons.person_off_outlined, size: 18),
+                    label: const Text("Absence Examen"),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.orange.shade800,
+                      side: BorderSide(
+                        color: widget.isReadOnly ? AppColors.border : Colors.orange.shade400,
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                  ),
                   // Bouton Enregistrer avec garde-fou dynamique
                   Builder(
                     builder: (context) {
@@ -997,29 +1245,35 @@ class _MarksEntryScreenState extends State<MarksEntryScreen> {
 
           // Mini bar des indicateurs de la matière
           Container(
+            width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
             decoration: BoxDecoration(
               color: AppColors.surfaceSubtle,
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: AppColors.border),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: Wrap(
+              spacing: 24,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
-                  "Matière : ${_selectedSubject?.name ?? ''} (Coef : ${_selectedSubject?.coefficient.toInt() ?? 1})",
+                  "Matière : ${_selectedSubject?.name ?? ''} (Coef : ${(_selectedSubject?.coefficient ?? 1) % 1 == 0 ? (_selectedSubject?.coefficient ?? 1).toInt() : (_selectedSubject?.coefficient ?? 1).toStringAsFixed(1)})",
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: primaryColor),
                 ),
                 Text(
-                  "Candidats saisis : $gradedCount / ${widget.students.length}",
+                  "Présents saisis : $gradedCount / ${widget.students.length}${absentCount > 0 ? ' • Absents : $absentCount' : ''}",
                   style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                 ),
                 Text(
-                  "Moyenne matière : ${subjectAvg.toStringAsFixed(2)} / 20",
+                  "Moyenne matière : ${gradedCount > 0 ? '${subjectAvg.toStringAsFixed(2)} / 20' : '-'}",
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
-                    color: subjectAvg >= 10 ? AppColors.success : AppColors.error,
+                    color: gradedCount == 0
+                        ? AppColors.textSecondary
+                        : (subjectAvg >= 10 ? AppColors.success : AppColors.error),
                   ),
                 ),
                 Text(

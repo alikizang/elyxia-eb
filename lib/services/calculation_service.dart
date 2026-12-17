@@ -5,7 +5,17 @@ import '../models/student_result.dart';
 import '../models/subject.dart';
 
 class ClassStatistics {
+  /// Nombre de candidats classés (ayant composé toutes les matières évaluées)
   final int totalStudents;
+
+  /// Effectif total inscrit dans la classe pour l'année
+  final int totalEnrolled;
+
+  /// Candidats non classés (absents totaux + absents partiels / notes manquantes)
+  final int absentCount;
+  final int totallyAbsentCount;
+  final int partiallyAbsentCount;
+
   final int admittedCount;
   final int failedCount;
   final double successRate;
@@ -15,13 +25,17 @@ class ClassStatistics {
 
   ClassStatistics({
     required this.totalStudents,
+    int? totalEnrolled,
+    this.absentCount = 0,
+    this.totallyAbsentCount = 0,
+    this.partiallyAbsentCount = 0,
     required this.admittedCount,
     required this.failedCount,
     required this.successRate,
     required this.classAverage,
     required this.highestAverage,
     required this.lowestAverage,
-  });
+  }) : totalEnrolled = totalEnrolled ?? totalStudents;
 }
 
 class CalculationService {
@@ -45,19 +59,29 @@ class CalculationService {
   }) {
     if (students.isEmpty) return [];
 
-    // Indexation rapide des notes par studentId et subjectId
+    final studentIds = students.where((s) => s.id != null).map((s) => s.id!).toSet();
     final marksMap = <String, Mark>{};
+    final touchedSubjectIds = <int>{};
+    bool hasAnyNumericScoreInClass = false;
+
     for (final m in marks) {
       marksMap['${m.studentId}_${m.subjectId}'] = m;
+      if (studentIds.contains(m.studentId) && m.score != null && !m.isAbsent) {
+        touchedSubjectIds.add(m.subjectId);
+        hasAnyNumericScoreInClass = true;
+      }
     }
 
     final rawResults = <StudentResult>[];
 
-    // 1. Calcul individuel des notes et moyennes brutes
+    // 1. Calcul individuel des notes, statuts d'absence et moyennes brutes
     for (final student in students) {
       final grades = <SubjectGrade>[];
       double totalPoints = 0.0;
       double totalCoef = 0.0;
+      int presentCount = 0;
+      final absentSubjects = <String>[];
+      final missingSubjects = <String>[];
 
       for (final subject in subjects) {
         final mark = marksMap['${student.id}_${subject.id}'];
@@ -68,8 +92,16 @@ class CalculationService {
         final points = (score != null && !isAbsent) ? (score * coef) : 0.0;
 
         if (score != null && !isAbsent) {
+          presentCount++;
           totalPoints += points;
           totalCoef += coef;
+        } else if (!subject.isOptional) {
+          final label = subject.code.trim().isNotEmpty ? subject.code.trim() : subject.name.trim();
+          if (isAbsent) {
+            absentSubjects.add(label);
+          } else if (subject.id != null && touchedSubjectIds.contains(subject.id!)) {
+            missingSubjects.add(label);
+          }
         }
 
         grades.add(
@@ -80,76 +112,121 @@ class CalculationService {
             coefficient: coef,
             points: points,
             appreciation: getAppreciation(score, isAbsent),
+            rank: 0,
           ),
         );
       }
 
-      final average = totalCoef > 0 ? (totalPoints / totalCoef) : 0.0;
-      // Arrondi standard à 2 décimales
-      final roundedAverage = (average * 100).round() / 100.0;
+      CandidateExamStatus status;
+      String absenceReason = '';
+      final totalAbsentCount = grades.where((g) => g.isAbsent).length;
+
+      if (presentCount == 0 || !hasAnyNumericScoreInClass) {
+        status = CandidateExamStatus.totallyAbsent;
+        if (totalAbsentCount > 0) {
+          absenceReason = "Absent à toutes les épreuves";
+        } else if (hasAnyNumericScoreInClass) {
+          absenceReason = "Aucune note enregistrée (absent)";
+        } else {
+          absenceReason = "En attente de saisie des notes";
+        }
+      } else if (absentSubjects.isNotEmpty || missingSubjects.isNotEmpty) {
+        status = CandidateExamStatus.partiallyAbsent;
+        final parts = <String>[];
+        if (absentSubjects.isNotEmpty) {
+          parts.add("Absent : ${absentSubjects.join(', ')}");
+        }
+        if (missingSubjects.isNotEmpty) {
+          parts.add("Note manquante : ${missingSubjects.join(', ')}");
+        }
+        absenceReason = parts.join(' • ');
+      } else {
+        status = CandidateExamStatus.ranked;
+      }
+
+      final isRanked = status == CandidateExamStatus.ranked;
+      final average = (isRanked && totalCoef > 0) ? (totalPoints / totalCoef) : 0.0;
+      final roundedAverage = isRanked ? (average * 100).round() / 100.0 : 0.0;
 
       rawResults.add(
         StudentResult(
           student: student,
           schoolClass: schoolClass,
           grades: grades,
-          totalPoints: totalPoints,
-          totalCoefficient: totalCoef,
+          totalPoints: isRanked ? totalPoints : 0.0,
+          totalCoefficient: isRanked ? totalCoef : 0.0,
           average: roundedAverage,
-          totalCandidates: students.length,
+          rank: 0,
+          isExAequo: false,
+          status: status,
+          absenceReason: absenceReason,
+          absentSubjectCount: status == CandidateExamStatus.totallyAbsent
+              ? totalAbsentCount
+              : absentSubjects.length,
+          missingSubjectCount: missingSubjects.length,
+          totalCandidates: 0,
+          totalEnrolled: students.length,
         ),
       );
     }
 
-    // 2. Classement général de la classe
-    rawResults.sort((a, b) => b.average.compareTo(a.average));
+    // 2. Séparation Classés vs Absents/Incomplets & Classement strict sur les classés uniquement
+    final rankedResults = rawResults.where((r) => r.isRanked).toList();
+    final nonRankedResults = rawResults.where((r) => !r.isRanked).toList();
 
-    for (int i = 0; i < rawResults.length; i++) {
+    rankedResults.sort((a, b) => b.average.compareTo(a.average));
+
+    for (int i = 0; i < rankedResults.length; i++) {
       if (i == 0) {
-        rawResults[i].rank = 1;
-        rawResults[i].isExAequo = false;
+        rankedResults[i].rank = 1;
+        rankedResults[i].isExAequo = false;
       } else {
-        if (rawResults[i].average == rawResults[i - 1].average) {
-          rawResults[i].rank = rawResults[i - 1].rank;
-          rawResults[i].isExAequo = true;
-          rawResults[i - 1].isExAequo = true;
+        if (rankedResults[i].average == rankedResults[i - 1].average) {
+          rankedResults[i].rank = rankedResults[i - 1].rank;
+          rankedResults[i].isExAequo = true;
+          rankedResults[i - 1].isExAequo = true;
         } else {
-          rawResults[i].rank = i + 1;
-          rawResults[i].isExAequo = false;
+          rankedResults[i].rank = i + 1;
+          rankedResults[i].isExAequo = false;
         }
       }
     }
 
-    // 3. Calcul du rang par matière
+    nonRankedResults.sort((a, b) {
+      if (a.status != b.status) {
+        return a.status == CandidateExamStatus.partiallyAbsent ? -1 : 1;
+      }
+      final aNum = int.tryParse(a.student.tableNumber);
+      final bNum = int.tryParse(b.student.tableNumber);
+      if (aNum != null && bNum != null && aNum != bNum) {
+        return aNum.compareTo(bNum);
+      }
+      return a.student.tableNumber.compareTo(b.student.tableNumber);
+    });
+
+    // 3. Calcul du rang par matière (uniquement parmi les candidats classés et présents dans la matière)
     for (final subject in subjects) {
-      // Collecter tous les grades pour cette matière
       final subjectEntries = <_StudentSubjectScore>[];
-      for (final res in rawResults) {
+      for (final res in rankedResults) {
         final g = res.grades.firstWhere((element) => element.subject.id == subject.id);
-        subjectEntries.add(_StudentSubjectScore(res, g));
+        if (g.score != null && !g.isAbsent) {
+          subjectEntries.add(_StudentSubjectScore(res, g));
+        } else {
+          g.rank = 0;
+          g.isExAequo = false;
+        }
       }
 
-      // Trier par note décroissante (les absents ou null à la fin)
-      subjectEntries.sort((a, b) {
-        final scoreA = a.grade.isAbsent ? -1.0 : (a.grade.score ?? -1.0);
-        final scoreB = b.grade.isAbsent ? -1.0 : (b.grade.score ?? -1.0);
-        return scoreB.compareTo(scoreA);
-      });
+      subjectEntries.sort((a, b) => (b.grade.score ?? 0.0).compareTo(a.grade.score ?? 0.0));
 
       for (int i = 0; i < subjectEntries.length; i++) {
         final current = subjectEntries[i].grade;
-        if (current.score == null || current.isAbsent) {
-          current.rank = 0;
-          current.isExAequo = false;
-          continue;
-        }
-
         if (i == 0) {
           current.rank = 1;
           current.isExAequo = false;
         } else {
           final prev = subjectEntries[i - 1].grade;
-          if (prev.score != null && prev.score == current.score) {
+          if (prev.score == current.score) {
             current.rank = prev.rank;
             current.isExAequo = true;
             prev.isExAequo = true;
@@ -161,16 +238,17 @@ class CalculationService {
       }
     }
 
-    // 4. Statistiques globales de la classe
-    final nonZeroAverages = rawResults.map((e) => e.average).toList();
-    final highestAvg = nonZeroAverages.isNotEmpty ? nonZeroAverages.first : 0.0;
-    final lowestAvg = nonZeroAverages.isNotEmpty ? nonZeroAverages.last : 0.0;
-    final sumAvg = nonZeroAverages.fold(0.0, (prev, elem) => prev + elem);
-    final classAvg = nonZeroAverages.isNotEmpty ? (sumAvg / nonZeroAverages.length) : 0.0;
+    // 4. Statistiques globales de la classe (uniquement sur les candidats classés — exclut les 0 d'absents)
+    final rankedAverages = rankedResults.map((e) => e.average).toList();
+    final highestAvg = rankedAverages.isNotEmpty ? rankedAverages.first : 0.0;
+    final lowestAvg = rankedAverages.isNotEmpty ? rankedAverages.last : 0.0;
+    final sumAvg = rankedAverages.fold(0.0, (prev, elem) => prev + elem);
+    final classAvg = rankedAverages.isNotEmpty ? (sumAvg / rankedAverages.length) : 0.0;
     final roundedClassAvg = (classAvg * 100).round() / 100.0;
 
-    // Réassigner les statistiques de classe sur chaque résultat
-    final finalResults = rawResults.map((r) {
+    final rankedCount = rankedResults.length;
+
+    StudentResult withClassStats(StudentResult r) {
       return StudentResult(
         student: r.student,
         schoolClass: r.schoolClass,
@@ -180,20 +258,38 @@ class CalculationService {
         average: r.average,
         rank: r.rank,
         isExAequo: r.isExAequo,
-        totalCandidates: students.length,
+        totalCandidates: rankedCount,
+        totalEnrolled: students.length,
+        status: r.status,
+        absenceReason: r.absenceReason,
+        absentSubjectCount: r.absentSubjectCount,
+        missingSubjectCount: r.missingSubjectCount,
         classAverage: roundedClassAvg,
         classMaxAverage: highestAvg,
         classMinAverage: lowestAvg,
       );
-    }).toList();
+    }
 
-    return finalResults;
+    return [
+      ...rankedResults.map(withClassStats),
+      ...nonRankedResults.map(withClassStats),
+    ];
   }
 
   static ClassStatistics computeStatistics(List<StudentResult> results) {
-    if (results.isEmpty) {
+    final totalEnrolled = results.length;
+    final ranked = results.where((r) => r.isRanked).toList();
+    final totallyAbsentCount = results.where((r) => r.isTotallyAbsent).length;
+    final partiallyAbsentCount = results.where((r) => r.isPartiallyAbsent).length;
+    final absentCount = totalEnrolled - ranked.length;
+
+    if (ranked.isEmpty) {
       return ClassStatistics(
         totalStudents: 0,
+        totalEnrolled: totalEnrolled,
+        absentCount: absentCount,
+        totallyAbsentCount: totallyAbsentCount,
+        partiallyAbsentCount: partiallyAbsentCount,
         admittedCount: 0,
         failedCount: 0,
         successRate: 0.0,
@@ -204,20 +300,24 @@ class CalculationService {
     }
 
     int admitted = 0;
-    for (final r in results) {
+    for (final r in ranked) {
       if (r.isAdmitted) admitted++;
     }
-    final failed = results.length - admitted;
-    final rate = (admitted / results.length) * 100.0;
+    final failed = ranked.length - admitted;
+    final rate = (admitted / ranked.length) * 100.0;
 
     return ClassStatistics(
-      totalStudents: results.length,
+      totalStudents: ranked.length,
+      totalEnrolled: totalEnrolled,
+      absentCount: absentCount,
+      totallyAbsentCount: totallyAbsentCount,
+      partiallyAbsentCount: partiallyAbsentCount,
       admittedCount: admitted,
       failedCount: failed,
       successRate: (rate * 10).round() / 10.0,
-      classAverage: results.first.classAverage,
-      highestAverage: results.first.classMaxAverage,
-      lowestAverage: results.first.classMinAverage,
+      classAverage: ranked.first.classAverage,
+      highestAverage: ranked.first.classMaxAverage,
+      lowestAverage: ranked.first.classMinAverage,
     );
   }
 }

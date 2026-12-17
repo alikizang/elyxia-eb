@@ -54,7 +54,13 @@ class _PrintPvScreenState extends State<PrintPvScreen> {
     });
   }
 
+  List<StudentResult> get _printableResults =>
+      widget.results.where((r) => r.isRanked).toList();
+
   Future<void> _savePvToFile() async {
+    final printable = _printableResults;
+    if (printable.isEmpty) return;
+
     try {
       final fileName = "PV_Deliberation_${widget.schoolClass.name.replaceAll(' ', '_')}_${widget.exam.title.replaceAll(' ', '_')}.pdf";
       final bytes = await PdfService.generatePvReport(
@@ -95,6 +101,9 @@ class _PrintPvScreenState extends State<PrintPvScreen> {
   }
 
   void _openFullscreen() {
+    final printable = _printableResults;
+    if (printable.isEmpty) return;
+
     final title = "Procès-Verbal de Délibération — ${widget.schoolClass.name}";
     final subtitle = "${widget.exam.title} • Format standard officiel A4 Paysage • Signatures : ${_includeSignatures ? 'Activées' : 'Désactivées'}";
     final fileName = "PV_Deliberation_${widget.schoolClass.name.replaceAll(' ', '_')}_${widget.exam.title.replaceAll(' ', '_')}.pdf";
@@ -119,13 +128,45 @@ class _PrintPvScreenState extends State<PrintPvScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.results.isEmpty) {
-      return const Center(
-        child: Text("Aucun résultat disponible pour générer le Procès-Verbal."),
+    final printable = _printableResults;
+    final excludedCount = widget.results.length - printable.length;
+    final primaryColor = AppColors.fromHex(widget.settings.primaryColorHex);
+
+    if (printable.isEmpty) {
+      return Center(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 520),
+          padding: const EdgeInsets.all(28),
+          margin: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.border),
+            boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 6, offset: Offset(0, 3))],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.table_chart_outlined, size: 46, color: primaryColor),
+              const SizedBox(height: 14),
+              Text(
+                "Aucun Procès-Verbal (PV) à générer",
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: primaryColor),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                excludedCount > 0
+                    ? "$excludedCount candidat(s) inscrit(s) sont absents (totalement ou sur certaines matières) et ne figurent pas sur le Procès-Verbal."
+                    : "Aucun candidat classé pour cette classe. Veuillez d'abord saisir les notes.",
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.4),
+              ),
+            ],
+          ),
+        ),
       );
     }
 
-    final primaryColor = AppColors.fromHex(widget.settings.primaryColorHex);
     final zoomPercent = ((_zoomWidth / 950) * 100).round();
 
     return Padding(
@@ -160,7 +201,7 @@ class _PrintPvScreenState extends State<PrintPvScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      "${widget.schoolClass.name} (${widget.schoolClass.examType}) • ${widget.exam.title} • Fiche récapitulative grand format pour affichage et archives",
+                      "${widget.schoolClass.name} (${widget.schoolClass.examType}) • ${widget.exam.title} • ${printable.length} classé(s)${excludedCount > 0 ? ' • $excludedCount absent(s) exclu(s)' : ''}",
                       style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
                     ),
                   ],

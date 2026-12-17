@@ -387,10 +387,7 @@ class ExcelService {
 
       double? score;
       if (!isAbsent && rawScore.isNotEmpty) {
-        final parsed = double.tryParse(rawScore);
-        if (parsed != null && parsed >= 0 && parsed <= 20) {
-          score = parsed;
-        }
+        score = double.tryParse(rawScore);
       }
 
       if (tableNum.isNotEmpty || studentName.isNotEmpty) {
@@ -464,7 +461,8 @@ class ExcelService {
       TextCellValue('Sexe'),
     ];
     for (final s in subjects) {
-      header.add(TextCellValue('${s.name} (${s.coefficient.toInt()})'));
+      final coefStr = s.coefficient % 1 == 0 ? s.coefficient.toInt().toString() : s.coefficient.toStringAsFixed(1);
+      header.add(TextCellValue('${s.name} ($coefStr)'));
     }
     header.addAll([
       TextCellValue('Total Points'),

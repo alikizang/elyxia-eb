@@ -89,9 +89,19 @@ class DatabaseHelper {
         school_email TEXT NOT NULL,
         academic_year TEXT NOT NULL,
         republic_header TEXT NOT NULL,
+        republic_country TEXT,
+        republic_motto TEXT,
+        ministry_header TEXT,
+        report_header_title TEXT NOT NULL DEFAULT 'RELEVÉ DE NOTES OFFICIEL',
+        report_footer_note TEXT NOT NULL DEFAULT 'NB : Il n''est délivré qu''un seul relevé officiel. Toute falsification l''annule.',
+        show_official_header INTEGER NOT NULL DEFAULT 1,
+        show_school_subtitle INTEGER NOT NULL DEFAULT 1,
+        show_email_in_header INTEGER NOT NULL DEFAULT 0,
+        header_logo_position TEXT NOT NULL DEFAULT 'both',
         director_title TEXT NOT NULL,
         director_name TEXT NOT NULL,
         jury_president_title TEXT NOT NULL,
+        jury_president_name TEXT NOT NULL DEFAULT '',
         primary_color TEXT NOT NULL DEFAULT '#22577A',
         accent_color TEXT NOT NULL DEFAULT '#3BCC97',
         logo_base64 TEXT,
@@ -293,6 +303,16 @@ class DatabaseHelper {
     await _safeAddColumn(db, 'settings', 'auto_apply_director_sig', "INTEGER NOT NULL DEFAULT 1");
     await _safeAddColumn(db, 'settings', 'auto_apply_jury_sig', "INTEGER NOT NULL DEFAULT 0");
     await _safeAddColumn(db, 'settings', 'auto_apply_stamp', "INTEGER NOT NULL DEFAULT 1");
+    await _safeAddColumn(db, 'settings', 'jury_president_name', "TEXT NOT NULL DEFAULT ''");
+    await _safeAddColumn(db, 'settings', 'republic_country', "TEXT");
+    await _safeAddColumn(db, 'settings', 'republic_motto', "TEXT");
+    await _safeAddColumn(db, 'settings', 'ministry_header', "TEXT");
+    await _safeAddColumn(db, 'settings', 'report_header_title', "TEXT NOT NULL DEFAULT 'RELEVÉ DE NOTES OFFICIEL'");
+    await _safeAddColumn(db, 'settings', 'report_footer_note', "TEXT NOT NULL DEFAULT 'NB : Il n''est délivré qu''un seul relevé officiel. Toute falsification l''annule.'");
+    await _safeAddColumn(db, 'settings', 'show_official_header', "INTEGER NOT NULL DEFAULT 1");
+    await _safeAddColumn(db, 'settings', 'show_school_subtitle', "INTEGER NOT NULL DEFAULT 1");
+    await _safeAddColumn(db, 'settings', 'show_email_in_header', "INTEGER NOT NULL DEFAULT 0");
+    await _safeAddColumn(db, 'settings', 'header_logo_position', "TEXT NOT NULL DEFAULT 'both'");
 
     // Seed paramètres par défaut si vide
     final settingsRows = await db.rawQuery('SELECT COUNT(*) as count FROM settings');

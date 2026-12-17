@@ -84,6 +84,87 @@ class PdfService {
     return PdfColor(c.r, c.g, c.b);
   }
 
+  static String _formatCoef(double coef) {
+    return coef % 1 == 0 ? coef.toInt().toString() : coef.toStringAsFixed(1);
+  }
+
+  static String _buildContactLine(AppSettings settings) {
+    final parts = <String>[];
+    if (settings.schoolAddress.trim().isNotEmpty) {
+      parts.add(settings.schoolAddress.trim());
+    }
+    if (settings.schoolPoBox.trim().isNotEmpty &&
+        !settings.schoolAddress.toLowerCase().contains(settings.schoolPoBox.trim().toLowerCase())) {
+      parts.add(settings.schoolPoBox.trim());
+    }
+    if (settings.schoolPhone.trim().isNotEmpty) {
+      parts.add("Tél : ${settings.schoolPhone.trim()}");
+    }
+    if (settings.showEmailInHeader && settings.schoolEmail.trim().isNotEmpty) {
+      parts.add(settings.schoolEmail.trim());
+    }
+    return sanitizeText(parts.join(' • '));
+  }
+
+  static pw.Widget _buildMinistryBlock(
+    AppSettings settings, {
+    double fontSize = 7.0,
+    PdfColor color = const PdfColor.fromInt(0xFF1E293B),
+    pw.CrossAxisAlignment align = pw.CrossAxisAlignment.start,
+  }) {
+    final lines = settings.ministryHeader
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    if (lines.isEmpty) return pw.SizedBox.shrink();
+
+    return pw.Column(
+      crossAxisAlignment: align,
+      children: lines.asMap().entries.map((entry) {
+        final idx = entry.key;
+        final text = sanitizeText(entry.value);
+        return pw.Text(
+          text,
+          textAlign: align == pw.CrossAxisAlignment.end ? pw.TextAlign.right : pw.TextAlign.left,
+          style: pw.TextStyle(
+            fontSize: idx == 0 ? fontSize : (fontSize - 0.8).clamp(5.0, fontSize),
+            fontWeight: idx == 0 ? pw.FontWeight.bold : pw.FontWeight.normal,
+            color: idx == 0 ? color : PdfColors.grey700,
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  static pw.Widget _buildRepublicBlock(
+    AppSettings settings, {
+    double titleSize = 7.0,
+    double mottoSize = 5.6,
+    PdfColor color = const PdfColor.fromInt(0xFF1E293B),
+    pw.CrossAxisAlignment align = pw.CrossAxisAlignment.end,
+  }) {
+    final country = settings.republicCountry.trim();
+    final motto = settings.republicMotto.trim();
+    if (country.isEmpty && motto.isEmpty) return pw.SizedBox.shrink();
+
+    return pw.Column(
+      crossAxisAlignment: align,
+      children: [
+        if (country.isNotEmpty)
+          pw.Text(
+            sanitizeText(country),
+            style: pw.TextStyle(fontSize: titleSize, fontWeight: pw.FontWeight.bold, color: color),
+          ),
+        if (motto.isNotEmpty)
+          pw.Text(
+            sanitizeText(motto),
+            style: pw.TextStyle(fontSize: mottoSize, fontStyle: pw.FontStyle.italic, color: PdfColors.grey800),
+          ),
+      ],
+    );
+  }
+
   /// Génère le relevé individuel A5 pour un élève
   static Future<Uint8List> generateSingleReportCard({
     required AppSettings settings,
@@ -102,6 +183,25 @@ class PdfService {
       author: settings.schoolName,
       theme: theme,
     );
+
+    if (!result.isRanked) {
+      pdf.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a5,
+          margin: const pw.EdgeInsets.all(24),
+          build: (context) => pw.Center(
+            child: pw.Text(
+              sanitizeText(
+                "Document non disponible : ${result.student.fullName} est marqué(e) absent(e) ou non classé(e) (${result.absenceLabel}).",
+              ),
+              textAlign: pw.TextAlign.center,
+              style: const pw.TextStyle(fontSize: 11, color: PdfColors.grey700),
+            ),
+          ),
+        ),
+      );
+      return pdf.save();
+    }
 
     pdf.addPage(
       pw.Page(
@@ -124,13 +224,14 @@ class PdfService {
     return pdf.save();
   }
 
-  /// Génère l'ensemble des relevés A5 de toute la classe (1 page par élève)
+  /// Génère l'ensemble des relevés A5 de toute la classe (1 page par élève classé ; les absents sont exclus)
   static Future<Uint8List> generateBatchReportCards({
     required AppSettings settings,
     required Exam exam,
     required List<StudentResult> results,
     bool applySignatures = true,
   }) async {
+    final eligibleResults = results.where((r) => r.isRanked).toList();
     final theme = await _loadPdfTheme();
     final logoBytes = await _loadSchoolLogo(settings);
     final directorSigBytes = (applySignatures && settings.autoApplyDirectorSignature) ? _decodeBase64(settings.directorSignatureBase64) : null;
@@ -138,12 +239,29 @@ class PdfService {
     final stampBytes = (applySignatures && settings.autoApplyStamp) ? _decodeBase64(settings.schoolStampBase64) : null;
 
     final pdf = pw.Document(
-      title: "Relevés de notes - ${results.isNotEmpty ? results.first.schoolClass.name : ''}",
+      title: "Relevés de notes - ${eligibleResults.isNotEmpty ? eligibleResults.first.schoolClass.name : (results.isNotEmpty ? results.first.schoolClass.name : '')}",
       author: settings.schoolName,
       theme: theme,
     );
 
-    for (final result in results) {
+    if (eligibleResults.isEmpty) {
+      pdf.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a5,
+          margin: const pw.EdgeInsets.all(24),
+          build: (context) => pw.Center(
+            child: pw.Text(
+              sanitizeText("Aucun relevé de notes à générer : aucun candidat classé pour cette session (absents exclus)."),
+              textAlign: pw.TextAlign.center,
+              style: const pw.TextStyle(fontSize: 11, color: PdfColors.grey700),
+            ),
+          ),
+        ),
+      );
+      return pdf.save();
+    }
+
+    for (final result in eligibleResults) {
       pdf.addPage(
         pw.Page(
           pageFormat: PdfPageFormat.a5,
@@ -195,11 +313,23 @@ class PdfService {
     final isHeavy = numSubjects >= 11;
     final isMedium = numSubjects >= 9 && numSubjects < 11;
 
-    final double sectionGap = isHeavy ? 6.5 : (isMedium ? 8.0 : 10.0);
-    final double tableRowPad = isHeavy ? 3.0 : (isMedium ? 3.8 : 4.5);
-    final double tableFontSize = isHeavy ? 7.2 : (isMedium ? 7.6 : 8.0);
-    final double stampHeight = isHeavy ? 42.0 : (isMedium ? 48.0 : 54.0);
+    final double sectionGap = isHeavy ? 5.5 : (isMedium ? 7.0 : 9.0);
+    final double tableRowPad = isHeavy ? 2.8 : (isMedium ? 3.5 : 4.3);
+    final double tableFontSize = isHeavy ? 7.1 : (isMedium ? 7.5 : 8.0);
+    final double stampHeight = isHeavy ? 38.0 : (isMedium ? 44.0 : 50.0);
     const double signatureBoxWidth = 182.0;
+
+    final showSubTitle = settings.showSchoolSubTitle && settings.schoolSubTitle.trim().isNotEmpty;
+    final contactLine = _buildContactLine(settings);
+    final logoPos = settings.headerLogoPosition;
+    final showLeftLogo = logoBytes != null && (logoPos == 'both' || logoPos == 'left');
+    final showRightLogo = logoBytes != null && logoPos == 'both';
+    final docBannerTitle = settings.reportHeaderTitle.trim().isNotEmpty
+        ? settings.reportHeaderTitle.trim().toUpperCase()
+        : AppSettings.defaultReportHeaderTitle;
+    final footerNotice = settings.reportFooterNote.trim().isNotEmpty
+        ? settings.reportFooterNote.trim()
+        : AppSettings.defaultReportFooterNote;
 
     return pw.Stack(
       children: [
@@ -287,7 +417,7 @@ class PdfService {
                   crossAxisAlignment: pw.CrossAxisAlignment.center,
                   children: [
                     // Logo Gauche
-                    if (logoBytes != null)
+                    if (showLeftLogo)
                       pw.Container(
                         width: 44,
                         height: 44,
@@ -296,7 +426,7 @@ class PdfService {
                           child: pw.Image(pw.MemoryImage(logoBytes), fit: pw.BoxFit.contain),
                         ),
                       )
-                    else
+                    else if (logoPos == 'both')
                       pw.SizedBox(width: 44),
 
                     // Bloc Central : Ministère & Informations Établissement
@@ -304,58 +434,55 @@ class PdfService {
                       child: pw.Column(
                         crossAxisAlignment: pw.CrossAxisAlignment.center,
                         children: [
-                          pw.Row(
-                            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                            crossAxisAlignment: pw.CrossAxisAlignment.start,
-                            children: [
-                              pw.Column(
-                                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                                children: [
-                                  pw.Text(
-                                    "MINISTÈRE DE L'ÉDUCATION NATIONALE",
-                                    style: pw.TextStyle(fontSize: 7.2, fontWeight: pw.FontWeight.bold, color: darkColor),
-                                  ),
-                                ],
-                              ),
-                              pw.Column(
-                                crossAxisAlignment: pw.CrossAxisAlignment.end,
-                                children: [
-                                  pw.Text(
-                                    "RÉPUBLIQUE TOGOLAISE",
-                                    style: pw.TextStyle(fontSize: 7.2, fontWeight: pw.FontWeight.bold, color: darkColor),
-                                  ),
-                                  pw.Text(
-                                    "Travail - Liberté - Patrie",
-                                    style: const pw.TextStyle(fontSize: 5.6, fontStyle: pw.FontStyle.italic),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                          pw.SizedBox(height: 2.5),
+                          if (settings.showOfficialHeader &&
+                              (settings.ministryHeader.trim().isNotEmpty ||
+                                  settings.republicCountry.trim().isNotEmpty ||
+                                  settings.republicMotto.trim().isNotEmpty))
+                            pw.Row(
+                              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                              crossAxisAlignment: pw.CrossAxisAlignment.start,
+                              children: [
+                                pw.Flexible(
+                                  child: _buildMinistryBlock(settings, fontSize: 6.8, color: darkColor),
+                                ),
+                                pw.SizedBox(width: 6),
+                                pw.Flexible(
+                                  child: _buildRepublicBlock(settings, titleSize: 6.8, mottoSize: 5.5, color: darkColor),
+                                ),
+                              ],
+                            ),
+                          pw.SizedBox(height: 2.0),
                           pw.Text(
                             sanitizeText(settings.schoolName),
                             textAlign: pw.TextAlign.center,
-                            style: pw.TextStyle(fontSize: 11.2, fontWeight: pw.FontWeight.bold, color: primaryColor),
+                            style: pw.TextStyle(fontSize: 11.0, fontWeight: pw.FontWeight.bold, color: primaryColor),
                           ),
-                          if (settings.schoolSlogan.isNotEmpty)
+                          if (showSubTitle)
+                            pw.Text(
+                              sanitizeText(settings.schoolSubTitle),
+                              textAlign: pw.TextAlign.center,
+                              style: pw.TextStyle(fontSize: 6.5, fontWeight: pw.FontWeight.bold, color: darkColor),
+                            ),
+                          if (settings.schoolSlogan.trim().isNotEmpty)
                             pw.Text(
                               sanitizeText(settings.schoolSlogan),
                               textAlign: pw.TextAlign.center,
-                              style: const pw.TextStyle(fontSize: 6.4, fontStyle: pw.FontStyle.italic, color: PdfColors.grey800),
+                              style: const pw.TextStyle(fontSize: 6.2, fontStyle: pw.FontStyle.italic, color: PdfColors.grey800),
                             ),
-                          pw.SizedBox(height: 1),
-                          pw.Text(
-                            "${settings.schoolAddress.isNotEmpty ? settings.schoolAddress : ''}${settings.schoolAddress.isNotEmpty && settings.schoolPhone.isNotEmpty ? ' • ' : ''}${settings.schoolPhone.isNotEmpty ? 'Tél : ${settings.schoolPhone}' : ''}",
-                            textAlign: pw.TextAlign.center,
-                            style: const pw.TextStyle(fontSize: 6.2, color: PdfColors.grey700),
-                          ),
+                          if (contactLine.isNotEmpty) ...[
+                            pw.SizedBox(height: 1),
+                            pw.Text(
+                              contactLine,
+                              textAlign: pw.TextAlign.center,
+                              style: const pw.TextStyle(fontSize: 6.0, color: PdfColors.grey700),
+                            ),
+                          ],
                         ],
                       ),
                     ),
 
                     // Logo Droit
-                    if (logoBytes != null)
+                    if (showRightLogo)
                       pw.Container(
                         width: 44,
                         height: 44,
@@ -364,7 +491,7 @@ class PdfService {
                           child: pw.Image(pw.MemoryImage(logoBytes), fit: pw.BoxFit.contain),
                         ),
                       )
-                    else
+                    else if (logoPos == 'both')
                       pw.SizedBox(width: 44),
                   ],
                 ),
@@ -381,21 +508,24 @@ class PdfService {
                   child: pw.Row(
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
-                      pw.Text(
-                        sanitizeText("RELEVÉ DE NOTES OFFICIEL — ${exam.title.toUpperCase()}"),
-                        style: pw.TextStyle(
-                          color: PdfColors.white,
-                          fontWeight: pw.FontWeight.bold,
-                          fontSize: 9.0,
-                          letterSpacing: 0.5,
+                      pw.Expanded(
+                        child: pw.Text(
+                          sanitizeText("$docBannerTitle — ${exam.title.toUpperCase()}"),
+                          style: pw.TextStyle(
+                            color: PdfColors.white,
+                            fontWeight: pw.FontWeight.bold,
+                            fontSize: 8.8,
+                            letterSpacing: 0.4,
+                          ),
                         ),
                       ),
+                      pw.SizedBox(width: 6),
                       pw.Text(
                         sanitizeText("SÉRIE ${result.schoolClass.series.toUpperCase()} (${result.schoolClass.examType})"),
                         style: pw.TextStyle(
                           color: accentColor,
                           fontWeight: pw.FontWeight.bold,
-                          fontSize: 9.0,
+                          fontSize: 8.8,
                         ),
                       ),
                     ],
@@ -563,7 +693,7 @@ class PdfService {
                           pw.Padding(
                             padding: pw.EdgeInsets.symmetric(vertical: tableRowPad),
                             child: pw.Text(
-                              g.coefficient.toStringAsFixed(0),
+                              _formatCoef(g.coefficient),
                               textAlign: pw.TextAlign.center,
                               style: pw.TextStyle(fontSize: tableFontSize),
                             ),
@@ -800,7 +930,13 @@ class PdfService {
                         crossAxisAlignment: pw.CrossAxisAlignment.center,
                         children: [
                           pw.Text(
+                            "(Visa, Observations & Signature)",
+                            style: const pw.TextStyle(fontSize: 6.0, fontStyle: pw.FontStyle.italic, color: PdfColors.grey700),
+                          ),
+                          pw.SizedBox(height: 1),
+                          pw.Text(
                             sanitizeText(settings.juryPresidentTitle),
+                            textAlign: pw.TextAlign.center,
                             style: pw.TextStyle(fontSize: 7.2, fontWeight: pw.FontWeight.bold, color: darkColor),
                           ),
                           pw.SizedBox(height: 2),
@@ -823,8 +959,10 @@ class PdfService {
                           ],
                           pw.SizedBox(height: 2),
                           pw.Text(
-                            "(Visa, Observations & Signature)",
-                            style: const pw.TextStyle(fontSize: 5.8, fontStyle: pw.FontStyle.italic, color: PdfColors.grey600),
+                            settings.juryPresidentName.trim().isNotEmpty
+                                ? sanitizeText(settings.juryPresidentName.trim())
+                                : " ",
+                            style: pw.TextStyle(fontSize: 7.2, fontWeight: pw.FontWeight.bold, color: darkColor),
                           ),
                         ],
                       ),
@@ -910,13 +1048,16 @@ class PdfService {
                 pw.Row(
                   mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                   children: [
-                    pw.Text(
-                      "Réf. Archive : EB-${exam.academicYear.replaceAll('/', '-')}-${result.schoolClass.series}-${result.student.tableNumber} • Document certifié conforme",
-                      style: const pw.TextStyle(fontSize: 5.8, color: PdfColors.grey700),
+                    pw.Expanded(
+                      child: pw.Text(
+                        "Réf. Archive : EB-${exam.academicYear.replaceAll('/', '-')}-${result.schoolClass.series}-${result.student.tableNumber.isNotEmpty ? result.student.tableNumber : (result.student.id ?? 0)} • Document certifié conforme",
+                        style: const pw.TextStyle(fontSize: 5.6, color: PdfColors.grey700),
+                      ),
                     ),
+                    pw.SizedBox(width: 6),
                     pw.Text(
-                      "NB : Il n'est délivré qu'un seul relevé officiel. Toute falsification l'annule.",
-                      style: const pw.TextStyle(fontSize: 5.8, fontStyle: pw.FontStyle.italic, color: PdfColors.grey700),
+                      sanitizeText(footerNotice),
+                      style: const pw.TextStyle(fontSize: 5.6, fontStyle: pw.FontStyle.italic, color: PdfColors.grey700),
                     ),
                   ],
                 ),
@@ -928,7 +1069,7 @@ class PdfService {
     );
   }
 
-  /// Procès-Verbal (PV) / Fiche Récapitulative officielle en A4 Paysage
+  /// Procès-Verbal (PV) / Fiche Récapitulative officielle en A4 Paysage (exclut les absents / non classés)
   static Future<Uint8List> generatePvReport({
     required AppSettings settings,
     required Exam exam,
@@ -937,6 +1078,9 @@ class PdfService {
     required List<StudentResult> results,
     bool applySignatures = true,
   }) async {
+    final eligibleResults = results.where((r) => r.isRanked).toList();
+    final excludedCount = results.length - eligibleResults.length;
+
     final theme = await _loadPdfTheme();
     final logoBytes = await _loadSchoolLogo(settings);
     final directorSigBytes = (applySignatures && settings.autoApplyDirectorSignature) ? _decodeBase64(settings.directorSignatureBase64) : null;
@@ -955,6 +1099,23 @@ class PdfService {
       theme: theme,
     );
 
+    if (eligibleResults.isEmpty) {
+      pdf.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4.landscape,
+          margin: const pw.EdgeInsets.all(24),
+          build: (context) => pw.Center(
+            child: pw.Text(
+              sanitizeText("Aucun Procès-Verbal à générer : aucun candidat classé pour cette session (absents exclus)."),
+              textAlign: pw.TextAlign.center,
+              style: const pw.TextStyle(fontSize: 12, color: PdfColors.grey700),
+            ),
+          ),
+        ),
+      );
+      return pdf.save();
+    }
+
     final today = DateFormat('dd/MM/yyyy').format(DateTime.now());
     final cityClean = sanitizeText(settings.schoolCity)
         .replaceAll(RegExp(r'[-–—, ]*TOGO\b', caseSensitive: false), '')
@@ -962,10 +1123,13 @@ class PdfService {
     final displayCity = cityClean.isNotEmpty ? cityClean : 'Lomé';
 
     int admitted = 0;
-    for (final r in results) {
+    for (final r in eligibleResults) {
       if (r.isAdmitted) admitted++;
     }
-    final rate = results.isNotEmpty ? (admitted / results.length * 100).toStringAsFixed(1) : "0.0";
+    final rate = eligibleResults.isNotEmpty ? (admitted / eligibleResults.length * 100).toStringAsFixed(1) : "0.0";
+    final contactLine = _buildContactLine(settings);
+    final showLogoInPv = logoBytes != null && settings.headerLogoPosition != 'none';
+    final showSubTitle = settings.showSchoolSubTitle && settings.schoolSubTitle.trim().isNotEmpty;
 
     pdf.addPage(
       pw.MultiPage(
@@ -1040,76 +1204,101 @@ class PdfService {
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             crossAxisAlignment: pw.CrossAxisAlignment.center,
             children: [
-              pw.Row(
-                children: [
-                  if (logoBytes != null)
-                    pw.Container(
-                      width: 38,
-                      height: 38,
-                      margin: const pw.EdgeInsets.only(right: 10),
-                      child: pw.ClipOval(
-                        child: pw.Image(pw.MemoryImage(logoBytes), fit: pw.BoxFit.contain),
+              pw.Expanded(
+                flex: 3,
+                child: pw.Row(
+                  children: [
+                    if (showLogoInPv)
+                      pw.Container(
+                        width: 38,
+                        height: 38,
+                        margin: const pw.EdgeInsets.only(right: 10),
+                        child: pw.ClipOval(
+                          child: pw.Image(pw.MemoryImage(logoBytes), fit: pw.BoxFit.contain),
+                        ),
+                      ),
+                    pw.Expanded(
+                      child: pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [
+                          pw.Text(
+                            sanitizeText(settings.schoolName),
+                            style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: primaryColor),
+                          ),
+                          if (showSubTitle)
+                            pw.Text(
+                              sanitizeText(settings.schoolSubTitle),
+                              style: pw.TextStyle(fontSize: 6.8, fontWeight: pw.FontWeight.bold, color: darkColor),
+                            ),
+                          if (settings.schoolSlogan.trim().isNotEmpty)
+                            pw.Text(
+                              sanitizeText(settings.schoolSlogan),
+                              style: const pw.TextStyle(fontSize: 6.3, fontStyle: pw.FontStyle.italic),
+                            ),
+                          if (contactLine.isNotEmpty)
+                            pw.Text(
+                              contactLine,
+                              style: const pw.TextStyle(fontSize: 6, color: PdfColors.grey700),
+                            ),
+                        ],
                       ),
                     ),
-                  pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text(
-                        sanitizeText(settings.schoolName),
-                        style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: primaryColor),
-                      ),
-                      pw.Text(
-                        sanitizeText(settings.schoolSlogan),
-                        style: const pw.TextStyle(fontSize: 6.5, fontStyle: pw.FontStyle.italic),
-                      ),
-                      pw.Text(
-                        sanitizeText("${settings.schoolPoBox} - Tél : ${settings.schoolPhone}"),
-                        style: const pw.TextStyle(fontSize: 6, color: PdfColors.grey700),
-                      ),
-                    ],
-                  ),
-                ],
+                  ],
+                ),
               ),
-              pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.center,
-                children: [
-                  pw.Text(
-                    sanitizeText("PROCÈS-VERBAL DE DÉLIBÉRATION - ${exam.title.toUpperCase()}"),
-                    style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: primaryColor),
-                  ),
-                  pw.Text(
-                    sanitizeText("CLASSE : ${schoolClass.name.toUpperCase()} (${schoolClass.examType} - SÉRIE ${schoolClass.series})"),
-                    style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: darkColor),
-                  ),
-                  pw.Text(
-                    "Année Scolaire : ${exam.academicYear} | Session : ${exam.sessionDate}",
-                    style: const pw.TextStyle(fontSize: 7),
-                  ),
-                ],
+              pw.Expanded(
+                flex: 4,
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.center,
+                  children: [
+                    pw.Text(
+                      sanitizeText("PROCÈS-VERBAL DE DÉLIBÉRATION - ${exam.title.toUpperCase()}"),
+                      textAlign: pw.TextAlign.center,
+                      style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: primaryColor),
+                    ),
+                    pw.Text(
+                      sanitizeText("CLASSE : ${schoolClass.name.toUpperCase()} (${schoolClass.examType} - SÉRIE ${schoolClass.series})"),
+                      textAlign: pw.TextAlign.center,
+                      style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: darkColor),
+                    ),
+                    pw.Text(
+                      "Année Scolaire : ${exam.academicYear} | Session : ${exam.sessionDate}",
+                      textAlign: pw.TextAlign.center,
+                      style: const pw.TextStyle(fontSize: 7),
+                    ),
+                  ],
+                ),
               ),
-              pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.end,
-                children: [
-                  pw.Text(
-                    "MINISTÈRE DE L'EDUCATION NATIONALE",
-                    style: pw.TextStyle(fontSize: 6.5, fontWeight: pw.FontWeight.bold, color: darkColor),
-                  ),
-                  pw.Text(
-                    "RÉPUBLIQUE TOGOLAISE",
-                    style: pw.TextStyle(fontSize: 6.5, fontWeight: pw.FontWeight.bold, color: darkColor),
-                  ),
-                  pw.Text(
-                    "Travail - Liberté - Patrie",
-                    style: const pw.TextStyle(fontSize: 5, fontStyle: pw.FontStyle.italic),
-                  ),
-                ],
+              pw.Expanded(
+                flex: 2,
+                child: settings.showOfficialHeader
+                    ? pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.end,
+                        children: [
+                          _buildMinistryBlock(
+                            settings,
+                            fontSize: 6.5,
+                            color: darkColor,
+                            align: pw.CrossAxisAlignment.end,
+                          ),
+                          pw.SizedBox(height: 1.5),
+                          _buildRepublicBlock(
+                            settings,
+                            titleSize: 6.5,
+                            mottoSize: 5.2,
+                            color: darkColor,
+                            align: pw.CrossAxisAlignment.end,
+                          ),
+                        ],
+                      )
+                    : pw.SizedBox.shrink(),
               ),
             ],
           ),
 
           pw.SizedBox(height: 8),
 
-          // Tableau récapitulatif des élèves
+          // Tableau récapitulatif des élèves classés (absents exclus)
           pw.Table(
             border: pw.TableBorder.all(color: borderColor, width: 0.5),
             children: [
@@ -1127,8 +1316,8 @@ class PdfService {
                   _buildTableHeader("Décision"),
                 ],
               ),
-              // Lignes
-              ...results.asMap().entries.map((entry) {
+              // Lignes (strictement les candidats classés)
+              ...eligibleResults.asMap().entries.map((entry) {
                 final idx = entry.key;
                 final r = entry.value;
 
@@ -1230,12 +1419,16 @@ class PdfService {
                 ),
                 child: pw.Row(
                   children: [
-                    _buildPvStat("Candidats :", "${results.length}"),
-                    pw.SizedBox(width: 14),
+                    _buildPvStat("Classés :", "${eligibleResults.length}"),
+                    if (excludedCount > 0) ...[
+                      pw.SizedBox(width: 12),
+                      _buildPvStat("Absents exclus :", "$excludedCount"),
+                    ],
+                    pw.SizedBox(width: 12),
                     _buildPvStat("Admis :", "$admitted"),
-                    pw.SizedBox(width: 14),
-                    _buildPvStat("Ajournés :", "${results.length - admitted}"),
-                    pw.SizedBox(width: 14),
+                    pw.SizedBox(width: 12),
+                    _buildPvStat("Ajournés :", "${eligibleResults.length - admitted}"),
+                    pw.SizedBox(width: 12),
                     _buildPvStat("Taux de réussite :", "$rate %"),
                   ],
                 ),
@@ -1259,7 +1452,14 @@ class PdfService {
                       ] else ...[
                         pw.SizedBox(height: 24),
                       ],
-                      pw.Text("(Visa & Signature)", style: const pw.TextStyle(fontSize: 6, fontStyle: pw.FontStyle.italic)),
+                      pw.Text(
+                        settings.juryPresidentName.trim().isNotEmpty
+                            ? sanitizeText(settings.juryPresidentName.trim())
+                            : "(Visa & Signature)",
+                        style: settings.juryPresidentName.trim().isNotEmpty
+                            ? pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold)
+                            : const pw.TextStyle(fontSize: 6, fontStyle: pw.FontStyle.italic),
+                      ),
                     ],
                   ),
                   pw.SizedBox(width: 36),
@@ -1539,65 +1739,68 @@ class PdfService {
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
               // Colonne Gauche : Établissement
-              pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text(
-                    "MINISTÈRE DE L'ÉDUCATION NATIONALE",
-                    style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold, color: primaryColor),
-                  ),
-                  pw.Text(
-                    "DIRECTION DE L'ENSEIGNEMENT SECONDAIRE",
-                    style: const pw.TextStyle(fontSize: 6, color: PdfColors.grey700),
-                  ),
-                  pw.SizedBox(height: 3),
-                  pw.Text(
-                    sanitizeText(settings.schoolName),
-                    style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
-                  ),
-                  if (settings.schoolSubTitle.isNotEmpty)
+              pw.Expanded(
+                flex: 4,
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    if (settings.showOfficialHeader) ...[
+                      _buildMinistryBlock(settings, fontSize: 7.5, color: primaryColor),
+                      pw.SizedBox(height: 3),
+                    ],
                     pw.Text(
-                      sanitizeText(settings.schoolSubTitle),
-                      style: const pw.TextStyle(fontSize: 6.5, color: PdfColors.grey700),
+                      sanitizeText(settings.schoolName),
+                      style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
                     ),
-                  if (settings.schoolPhone.isNotEmpty || settings.schoolPoBox.isNotEmpty)
-                    pw.Text(
-                      "${settings.schoolPoBox.isNotEmpty ? settings.schoolPoBox : ''}${settings.schoolPoBox.isNotEmpty && settings.schoolPhone.isNotEmpty ? ' • ' : ''}${settings.schoolPhone.isNotEmpty ? 'Tél : ${settings.schoolPhone}' : ''}",
-                      style: const pw.TextStyle(fontSize: 6, color: PdfColors.grey700),
-                    ),
-                ],
+                    if (settings.showSchoolSubTitle && settings.schoolSubTitle.trim().isNotEmpty)
+                      pw.Text(
+                        sanitizeText(settings.schoolSubTitle),
+                        style: const pw.TextStyle(fontSize: 6.5, color: PdfColors.grey700),
+                      ),
+                    if (_buildContactLine(settings).isNotEmpty)
+                      pw.Text(
+                        _buildContactLine(settings),
+                        style: const pw.TextStyle(fontSize: 6, color: PdfColors.grey700),
+                      ),
+                  ],
+                ),
               ),
               // Centre : Logo
-              if (logoBytes != null)
+              if (logoBytes != null && settings.headerLogoPosition != 'none')
                 pw.Container(
                   width: 44,
                   height: 44,
+                  margin: const pw.EdgeInsets.symmetric(horizontal: 8),
                   child: pw.ClipOval(
                     child: pw.Image(pw.MemoryImage(logoBytes), fit: pw.BoxFit.contain),
                   ),
                 ),
               // Colonne Droite : République
-              pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.end,
-                children: [
-                  pw.Text(
-                    "RÉPUBLIQUE TOGOLAISE",
-                    style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold, color: primaryColor),
-                  ),
-                  pw.Text(
-                    "Travail - Liberté - Patrie",
-                    style: pw.TextStyle(fontSize: 6.5, fontStyle: pw.FontStyle.italic),
-                  ),
-                  pw.SizedBox(height: 4),
-                  pw.Text(
-                    "Année Académique : ${sanitizeText(exam.academicYear)}",
-                    style: const pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold),
-                  ),
-                  pw.Text(
-                    "Session : ${sanitizeText(exam.title)}",
-                    style: const pw.TextStyle(fontSize: 6.5),
-                  ),
-                ],
+              pw.Expanded(
+                flex: 3,
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  children: [
+                    if (settings.showOfficialHeader) ...[
+                      _buildRepublicBlock(
+                        settings,
+                        titleSize: 8.5,
+                        mottoSize: 6.5,
+                        color: primaryColor,
+                        align: pw.CrossAxisAlignment.end,
+                      ),
+                      pw.SizedBox(height: 4),
+                    ],
+                    pw.Text(
+                      "Année Académique : ${sanitizeText(exam.academicYear)}",
+                      style: pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold),
+                    ),
+                    pw.Text(
+                      "Session : ${sanitizeText(exam.title)}",
+                      style: const pw.TextStyle(fontSize: 6.5),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -1619,7 +1822,7 @@ class PdfService {
                   style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9.5),
                 ),
                 pw.Text(
-                  "Classe : ${sanitizeText(schoolClass.name)}  •  Code : ${sanitizeText(subject.code)}  •  Coef : ${subject.coefficient}",
+                  "Classe : ${sanitizeText(schoolClass.name)}  •  Code : ${sanitizeText(subject.code)}  •  Coef : ${_formatCoef(subject.coefficient)}",
                   style: pw.TextStyle(color: PdfColors.white, fontSize: 8, fontWeight: pw.FontWeight.bold),
                 ),
               ],

@@ -57,6 +57,16 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
   late TextEditingController _directorTitleCtrl;
   late TextEditingController _directorNameCtrl;
   late TextEditingController _juryPresidentCtrl;
+  late TextEditingController _juryPresidentNameCtrl;
+  late TextEditingController _republicCountryCtrl;
+  late TextEditingController _republicMottoCtrl;
+  late TextEditingController _ministryHeaderCtrl;
+  late TextEditingController _reportHeaderTitleCtrl;
+  late TextEditingController _reportFooterNoteCtrl;
+  late bool _showOfficialHeader;
+  late bool _showSchoolSubTitle;
+  late bool _showEmailInHeader;
+  late String _headerLogoPosition;
   late String _selectedPrimaryHex;
   late String _selectedAccentHex;
   String? _customLogoBase64;
@@ -92,6 +102,16 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
     _directorTitleCtrl = TextEditingController(text: widget.settings.directorTitle);
     _directorNameCtrl = TextEditingController(text: widget.settings.directorName);
     _juryPresidentCtrl = TextEditingController(text: widget.settings.juryPresidentTitle);
+    _juryPresidentNameCtrl = TextEditingController(text: widget.settings.juryPresidentName);
+    _republicCountryCtrl = TextEditingController(text: widget.settings.republicCountry);
+    _republicMottoCtrl = TextEditingController(text: widget.settings.republicMotto);
+    _ministryHeaderCtrl = TextEditingController(text: widget.settings.ministryHeader);
+    _reportHeaderTitleCtrl = TextEditingController(text: widget.settings.reportHeaderTitle);
+    _reportFooterNoteCtrl = TextEditingController(text: widget.settings.reportFooterNote);
+    _showOfficialHeader = widget.settings.showOfficialHeader;
+    _showSchoolSubTitle = widget.settings.showSchoolSubTitle;
+    _showEmailInHeader = widget.settings.showEmailInHeader;
+    _headerLogoPosition = widget.settings.headerLogoPosition;
     _selectedPrimaryHex = widget.settings.primaryColorHex;
     _selectedAccentHex = widget.settings.accentColorHex;
     _customLogoBase64 = widget.settings.logoBase64;
@@ -146,12 +166,19 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
     _directorTitleCtrl.dispose();
     _directorNameCtrl.dispose();
     _juryPresidentCtrl.dispose();
+    _juryPresidentNameCtrl.dispose();
+    _republicCountryCtrl.dispose();
+    _republicMottoCtrl.dispose();
+    _ministryHeaderCtrl.dispose();
+    _reportHeaderTitleCtrl.dispose();
+    _reportFooterNoteCtrl.dispose();
     super.dispose();
   }
 
   // ==================== SAUVEGARDE IDENTITÉ & COULEURS ====================
   Future<void> _saveIdentitySettings() async {
-    final updated = widget.settings.copyWith(
+    final current = await DatabaseHelper.instance.getSettings();
+    final updated = current.copyWith(
       schoolName: _schoolNameCtrl.text.trim(),
       schoolSubTitle: _subTitleCtrl.text.trim(),
       schoolSlogan: _sloganCtrl.text.trim(),
@@ -163,12 +190,30 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
       directorTitle: _directorTitleCtrl.text.trim(),
       directorName: _directorNameCtrl.text.trim(),
       juryPresidentTitle: _juryPresidentCtrl.text.trim(),
+      juryPresidentName: _juryPresidentNameCtrl.text.trim(),
+      republicCountry: _republicCountryCtrl.text.trim(),
+      republicMotto: _republicMottoCtrl.text.trim(),
+      ministryHeader: _ministryHeaderCtrl.text.trim(),
+      reportHeaderTitle: _reportHeaderTitleCtrl.text.trim().isNotEmpty
+          ? _reportHeaderTitleCtrl.text.trim()
+          : AppSettings.defaultReportHeaderTitle,
+      reportFooterNote: _reportFooterNoteCtrl.text.trim().isNotEmpty
+          ? _reportFooterNoteCtrl.text.trim()
+          : AppSettings.defaultReportFooterNote,
+      showOfficialHeader: _showOfficialHeader,
+      showSchoolSubTitle: _showSchoolSubTitle,
+      showEmailInHeader: _showEmailInHeader,
+      headerLogoPosition: _headerLogoPosition,
       primaryColorHex: _selectedPrimaryHex,
       accentColorHex: _selectedAccentHex,
       logoBase64: _customLogoBase64,
+      clearLogo: _customLogoBase64 == null,
       directorSignatureBase64: _directorSigBase64,
+      clearDirectorSignature: _directorSigBase64 == null,
       jurySignatureBase64: _jurySigBase64,
+      clearJurySignature: _jurySigBase64 == null,
       schoolStampBase64: _schoolStampBase64,
+      clearSchoolStamp: _schoolStampBase64 == null,
       autoApplyDirectorSignature: _autoApplyDirectorSig,
       autoApplyJurySignature: _autoApplyJurySig,
       autoApplyStamp: _autoApplyStamp,
@@ -178,7 +223,7 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text("Paramètres et charte graphique enregistrés avec succès !"),
+          content: Text("Paramètres, en-têtes des relevés et charte graphique enregistrés avec succès !"),
           backgroundColor: AppColors.success,
           behavior: SnackBarBehavior.floating,
         ),
@@ -191,8 +236,11 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
     final current = await DatabaseHelper.instance.getSettings();
     final updated = current.copyWith(
       directorSignatureBase64: _directorSigBase64,
+      clearDirectorSignature: _directorSigBase64 == null,
       jurySignatureBase64: _jurySigBase64,
+      clearJurySignature: _jurySigBase64 == null,
       schoolStampBase64: _schoolStampBase64,
+      clearSchoolStamp: _schoolStampBase64 == null,
       autoApplyDirectorSignature: _autoApplyDirectorSig,
       autoApplyJurySignature: _autoApplyJurySig,
       autoApplyStamp: _autoApplyStamp,
@@ -582,9 +630,9 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
             const Divider(color: AppColors.border),
             const SizedBox(height: 16),
 
-            // Section 2 : Coordonnées de l'Établissement
+            // Section 2 : Coordonnées de l'Établissement & Responsables
             const Text(
-              "Informations Officielles de l'Établissement",
+              "Informations Officielles & Responsables de l'Établissement",
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
             ),
             const SizedBox(height: 14),
@@ -597,6 +645,17 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
                     label: "Nom de l'Établissement",
                     controller: _schoolNameCtrl,
                     hint: "COMPLEXE SCOLAIRE LES VICTORIEUX",
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  flex: 2,
+                  child: _buildFormField(
+                    label: "Sous-titre / Type / Inspection",
+                    controller: _subTitleCtrl,
+                    hint: "Lycée Privé Laïc — BAC 1 & BAC 2",
+                    onChanged: (_) => setState(() {}),
                   ),
                 ),
                 const SizedBox(width: 16),
@@ -606,6 +665,42 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
                     label: "Devise / Slogan",
                     controller: _sloganCtrl,
                     hint: "Discipline - Travail - Succès",
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: _buildFormField(
+                    label: "Adresse & Localisation",
+                    controller: _addressCtrl,
+                    hint: "Zopomahé, Sanguéra",
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  flex: 2,
+                  child: _buildFormField(
+                    label: "Boîte Postale",
+                    controller: _poBoxCtrl,
+                    hint: "23 BP 124 Lomé-TOGO",
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  flex: 1,
+                  child: _buildFormField(
+                    label: "Ville (« Fait à ... »)",
+                    controller: _cityCtrl,
+                    hint: "Lomé",
+                    onChanged: (_) => setState(() {}),
                   ),
                 ),
               ],
@@ -616,25 +711,19 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
               children: [
                 Expanded(
                   child: _buildFormField(
-                    label: "Adresse & Localisation",
-                    controller: _addressCtrl,
-                    hint: "Zopomahé, Sanguéra",
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: _buildFormField(
-                    label: "Boîte Postale & Ville",
-                    controller: _poBoxCtrl,
-                    hint: "23 BP 124 Lomé-TOGO",
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: _buildFormField(
                     label: "Téléphone(s)",
                     controller: _phoneCtrl,
                     hint: "+228 90 41 07 07 / 90 12 34 56",
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: _buildFormField(
+                    label: "Email de l'Établissement",
+                    controller: _emailCtrl,
+                    hint: "direction@lesvictorieux.tg",
+                    onChanged: (_) => setState(() {}),
                   ),
                 ),
               ],
@@ -647,7 +736,7 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
                   child: _buildFormField(
                     label: "Titre du Directeur / Proviseur",
                     controller: _directorTitleCtrl,
-                    hint: "Le Chef d'Établissement",
+                    hint: "Le Directeur / Chef d'Établissement",
                   ),
                 ),
                 const SizedBox(width: 16),
@@ -655,10 +744,15 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
                   child: _buildFormField(
                     label: "Nom & Prénoms du Directeur",
                     controller: _directorNameCtrl,
-                    hint: "Direction Générale",
+                    hint: "Ex: M. KOUDOSSOU Komi",
                   ),
                 ),
-                const SizedBox(width: 16),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            Row(
+              children: [
                 Expanded(
                   child: _buildFormField(
                     label: "Titre du Président du Jury",
@@ -666,7 +760,200 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
                     hint: "Le Président du Jury",
                   ),
                 ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: _buildFormField(
+                    label: "Nom & Prénoms du Président du Jury",
+                    controller: _juryPresidentNameCtrl,
+                    hint: "Ex: Prof. ADJALLÉ Kodjo",
+                  ),
+                ),
               ],
+            ),
+
+            const SizedBox(height: 24),
+            const Divider(color: AppColors.border),
+            const SizedBox(height: 16),
+
+            // Section 3 : Personnalisation de l'En-tête des Relevés & PV
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "Personnalisation de l'En-tête des Relevés & Documents PDF",
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        "Adaptez les mentions officielles (Ministère, République, DRE/IESG), le titre des relevés et la disposition du logo.",
+                        style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () {
+                    setState(() {
+                      _showOfficialHeader = true;
+                      _showSchoolSubTitle = true;
+                      _showEmailInHeader = false;
+                      _headerLogoPosition = 'both';
+                      _ministryHeaderCtrl.text = AppSettings.defaultMinistryHeader;
+                      _republicCountryCtrl.text = AppSettings.defaultRepublicCountry;
+                      _republicMottoCtrl.text = AppSettings.defaultRepublicMotto;
+                      _reportHeaderTitleCtrl.text = AppSettings.defaultReportHeaderTitle;
+                      _reportFooterNoteCtrl.text = AppSettings.defaultReportFooterNote;
+                    });
+                  },
+                  icon: const Icon(Icons.restore_rounded, size: 16),
+                  label: const Text("Réinitialiser l'en-tête"),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            // Aperçu en direct de l'en-tête du Relevé A5
+            _buildHeaderLivePreview(primaryColor, accentColor),
+            const SizedBox(height: 16),
+
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceSubtle,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    activeThumbColor: primaryColor,
+                    value: _showOfficialHeader,
+                    title: const Text(
+                      "Afficher l'en-tête institutionnelle (Ministère / République)",
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                    subtitle: const Text(
+                      "Désactivez si vous souhaitez imprimer uniquement avec l'en-tête propre de votre établissement.",
+                      style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                    ),
+                    onChanged: (v) => setState(() => _showOfficialHeader = v),
+                  ),
+                  if (_showOfficialHeader) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: _buildFormField(
+                            label: "Ministère / Tutelle / Inspection (Gauche, 1 ou 2 lignes)",
+                            controller: _ministryHeaderCtrl,
+                            hint: "MINISTÈRE DE L'ÉDUCATION NATIONALE\nDIRECTION RÉGIONALE DE L'ÉDUCATION",
+                            maxLines: 2,
+                            onChanged: (_) => setState(() {}),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: _buildFormField(
+                            label: "Pays / République (Droite)",
+                            controller: _republicCountryCtrl,
+                            hint: "RÉPUBLIQUE TOGOLAISE",
+                            onChanged: (_) => setState(() {}),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: _buildFormField(
+                            label: "Devise Nationale",
+                            controller: _republicMottoCtrl,
+                            hint: "Travail - Liberté - Patrie",
+                            onChanged: (_) => setState(() {}),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildFormField(
+                          label: "Titre sur la bannière du Relevé A5",
+                          controller: _reportHeaderTitleCtrl,
+                          hint: "RELEVÉ DE NOTES OFFICIEL",
+                          onChanged: (_) => setState(() {}),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        flex: 2,
+                        child: _buildFormField(
+                          label: "Mention officielle en pied de page (Relevé A5)",
+                          controller: _reportFooterNoteCtrl,
+                          hint: "NB : Il n'est délivré qu'un seul relevé officiel. Toute falsification l'annule.",
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 24,
+                    runSpacing: 12,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            "Position du logo dans l'en-tête",
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppColors.textPrimary),
+                          ),
+                          const SizedBox(height: 6),
+                          SegmentedButton<String>(
+                            segments: const [
+                              ButtonSegment(value: 'both', label: Text("Gauche & Droite")),
+                              ButtonSegment(value: 'left', label: Text("Gauche seul")),
+                              ButtonSegment(value: 'none', label: Text("Masqué")),
+                            ],
+                            selected: {_headerLogoPosition},
+                            onSelectionChanged: (val) => setState(() => _headerLogoPosition = val.first),
+                          ),
+                        ],
+                      ),
+                      SizedBox(
+                        width: 310,
+                        child: SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          activeThumbColor: primaryColor,
+                          value: _showSchoolSubTitle,
+                          title: const Text("Afficher le sous-titre / cycle", style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                          onChanged: (v) => setState(() => _showSchoolSubTitle = v),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 280,
+                        child: SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          activeThumbColor: primaryColor,
+                          value: _showEmailInHeader,
+                          title: const Text("Afficher l'email en en-tête", style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                          onChanged: (v) => setState(() => _showEmailInHeader = v),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
 
             const SizedBox(height: 28),
@@ -675,7 +962,7 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
               child: ElevatedButton.icon(
                 onPressed: _saveIdentitySettings,
                 icon: const Icon(Icons.check_circle_outline, size: 18),
-                label: const Text("Enregistrer les Paramètres et Couleurs"),
+                label: const Text("Enregistrer les Paramètres et En-têtes"),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: primaryColor,
                   foregroundColor: Colors.white,
@@ -706,20 +993,23 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      "Signatures Numérisées & Cachet Officiel",
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: primaryColor),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      "Configurez les signatures et le sceau de l'école pour les apposer automatiquement sur les relevés de notes A5 et les PV A4.",
-                      style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
-                    ),
-                  ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "Signatures Numérisées & Cachet Officiel",
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: primaryColor),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        "Configurez les signatures et le sceau de l'école pour les apposer automatiquement sur les relevés de notes A5 et les PV A4.",
+                        style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                      ),
+                    ],
+                  ),
                 ),
+                const SizedBox(width: 16),
                 ElevatedButton.icon(
                   onPressed: _saveSignaturesSettings,
                   icon: const Icon(Icons.save_rounded, size: 18),
@@ -743,7 +1033,9 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
                 // 1. Signature du Proviseur / Chef d'établissement
                 _buildSignatureCard(
                   title: "Signature du Chef d'Établissement",
-                  subtitle: widget.settings.directorTitle,
+                  subtitle: widget.settings.directorName.trim().isNotEmpty
+                      ? "${widget.settings.directorTitle} — ${widget.settings.directorName}"
+                      : widget.settings.directorTitle,
                   imageBytesBase64: _directorSigBase64,
                   autoApply: _autoApplyDirectorSig,
                   primaryColor: primaryColor,
@@ -756,7 +1048,9 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
                 // 2. Signature du Président du Jury
                 _buildSignatureCard(
                   title: "Signature du Président du Jury",
-                  subtitle: widget.settings.juryPresidentTitle,
+                  subtitle: widget.settings.juryPresidentName.trim().isNotEmpty
+                      ? "${widget.settings.juryPresidentTitle} — ${widget.settings.juryPresidentName}"
+                      : widget.settings.juryPresidentTitle,
                   imageBytesBase64: _jurySigBase64,
                   autoApply: _autoApplyJurySig,
                   primaryColor: primaryColor,
@@ -2721,10 +3015,193 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
     }
   }
 
+  Widget _buildHeaderLivePreview(Color primaryColor, Color accentColor) {
+    final ministryLines = _ministryHeaderCtrl.text
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    final country = _republicCountryCtrl.text.trim();
+    final motto = _republicMottoCtrl.text.trim();
+    final schoolName = _schoolNameCtrl.text.trim();
+    final subTitle = _subTitleCtrl.text.trim();
+    final slogan = _sloganCtrl.text.trim();
+
+    final contactParts = <String>[];
+    if (_addressCtrl.text.trim().isNotEmpty) contactParts.add(_addressCtrl.text.trim());
+    if (_poBoxCtrl.text.trim().isNotEmpty &&
+        !_addressCtrl.text.toLowerCase().contains(_poBoxCtrl.text.trim().toLowerCase())) {
+      contactParts.add(_poBoxCtrl.text.trim());
+    }
+    if (_phoneCtrl.text.trim().isNotEmpty) contactParts.add("Tél : ${_phoneCtrl.text.trim()}");
+    if (_showEmailInHeader && _emailCtrl.text.trim().isNotEmpty) contactParts.add(_emailCtrl.text.trim());
+
+    final bannerTitle = _reportHeaderTitleCtrl.text.trim().isNotEmpty
+        ? _reportHeaderTitleCtrl.text.trim().toUpperCase()
+        : AppSettings.defaultReportHeaderTitle;
+
+    Widget buildLogoCircle() {
+      return Container(
+        width: 48,
+        height: 48,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: Colors.white,
+          border: Border.all(color: primaryColor.withValues(alpha: 0.3)),
+        ),
+        child: ClipOval(
+          child: _customLogoBase64 != null
+              ? Image.memory(base64Decode(_customLogoBase64!), fit: BoxFit.contain)
+              : Image.asset('assets/images/school_logo_default.jpg', fit: BoxFit.contain),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: primaryColor, width: 1.3),
+        boxShadow: [
+          BoxShadow(color: primaryColor.withValues(alpha: 0.08), blurRadius: 8, offset: const Offset(0, 2)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.visibility_outlined, size: 15, color: primaryColor),
+              const SizedBox(width: 6),
+              Text(
+                "Aperçu en direct de l'en-tête du Relevé A5",
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: primaryColor),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (_headerLogoPosition == 'both' || _headerLogoPosition == 'left') ...[
+                buildLogoCircle(),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    if (_showOfficialHeader && (ministryLines.isNotEmpty || country.isNotEmpty || motto.isNotEmpty)) ...[
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Flexible(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: ministryLines.asMap().entries.map((entry) {
+                                return Text(
+                                  entry.value,
+                                  style: TextStyle(
+                                    fontSize: entry.key == 0 ? 10 : 9,
+                                    fontWeight: entry.key == 0 ? FontWeight.bold : FontWeight.normal,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                if (country.isNotEmpty)
+                                  Text(
+                                    country,
+                                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                                  ),
+                                if (motto.isNotEmpty)
+                                  Text(
+                                    motto,
+                                    style: const TextStyle(fontSize: 9, fontStyle: FontStyle.italic, color: AppColors.textSecondary),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                    ],
+                    Text(
+                      schoolName.isNotEmpty ? schoolName : "NOM DE L'ÉTABLISSEMENT",
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: primaryColor),
+                    ),
+                    if (_showSchoolSubTitle && subTitle.isNotEmpty)
+                      Text(
+                        subTitle,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                      ),
+                    if (slogan.isNotEmpty)
+                      Text(
+                        slogan,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 10, fontStyle: FontStyle.italic, color: AppColors.textSecondary),
+                      ),
+                    if (contactParts.isNotEmpty)
+                      Text(
+                        contactParts.join(' • '),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 9.5, color: AppColors.textSecondary),
+                      ),
+                  ],
+                ),
+              ),
+              if (_headerLogoPosition == 'both') ...[
+                const SizedBox(width: 12),
+                buildLogoCircle(),
+              ],
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: primaryColor,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    "$bannerTitle — EXAMEN BLANC RÉGIONAL",
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  "SÉRIE D (BAC 2)",
+                  style: TextStyle(color: accentColor, fontWeight: FontWeight.bold, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildFormField({
     required String label,
     required TextEditingController controller,
     required String hint,
+    int maxLines = 1,
+    ValueChanged<String>? onChanged,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2736,6 +3213,8 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
         const SizedBox(height: 6),
         TextField(
           controller: controller,
+          maxLines: maxLines,
+          onChanged: onChanged,
           decoration: InputDecoration(
             hintText: hint,
             hintStyle: const TextStyle(fontSize: 12, color: AppColors.textMuted),

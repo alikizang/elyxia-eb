@@ -62,7 +62,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
       if (!matchesSearch) return false;
 
       if (_filterDecision == 'ADMIS') return r.isAdmitted;
-      if (_filterDecision == 'AJOURNE') return !r.isAdmitted;
+      if (_filterDecision == 'AJOURNE') return r.isFailed;
+      if (_filterDecision == 'ABSENT') return !r.isRanked;
       return true;
     }).toList();
 
@@ -270,10 +271,14 @@ class _ResultsScreenState extends State<ResultsScreen> {
                 );
 
                 final filterSegment = SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'ALL', label: Text("Tous")),
-                    ButtonSegment(value: 'ADMIS', label: Text("Admis")),
-                    ButtonSegment(value: 'AJOURNE', label: Text("Ajournés")),
+                  segments: [
+                    const ButtonSegment(value: 'ALL', label: Text("Tous")),
+                    const ButtonSegment(value: 'ADMIS', label: Text("Admis")),
+                    const ButtonSegment(value: 'AJOURNE', label: Text("Ajournés")),
+                    ButtonSegment(
+                      value: 'ABSENT',
+                      label: Text("Non classés${stats.absentCount > 0 ? ' (${stats.absentCount})' : ''}"),
+                    ),
                   ],
                   selected: {_filterDecision},
                   onSelectionChanged: (val) {
@@ -281,26 +286,66 @@ class _ResultsScreenState extends State<ResultsScreen> {
                   },
                 );
 
-                final statsText = Text(
-                  "Taux de Réussite : ${stats.successRate} % (${stats.admittedCount}/${stats.totalStudents})",
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    color: stats.successRate >= 50 ? AppColors.success : AppColors.error,
-                  ),
+                final statsSummary = Wrap(
+                  spacing: 10,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      stats.totalStudents > 0
+                          ? "Taux de Réussite : ${stats.successRate} % (${stats.admittedCount}/${stats.totalStudents} classés)"
+                          : "Aucun candidat classé (0/${stats.totalEnrolled})",
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: stats.totalStudents == 0
+                            ? AppColors.textSecondary
+                            : (stats.successRate >= 50 ? AppColors.success : AppColors.error),
+                      ),
+                    ),
+                    if (stats.totalStudents > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Text(
+                          "Moy: ${stats.classAverage.toStringAsFixed(2)} • Min: ${stats.lowestAverage.toStringAsFixed(2)} • Max: ${stats.highestAverage.toStringAsFixed(2)}",
+                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
+                        ),
+                      ),
+                    if (stats.absentCount > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.orange.shade50,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: Colors.orange.shade300),
+                        ),
+                        child: Text(
+                          "${stats.absentCount} absent(s) exclu(s) des relevés/PV",
+                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.orange.shade900),
+                        ),
+                      ),
+                  ],
                 );
 
-                if (isNarrow) {
+                if (isNarrow || constraints.maxWidth < 1180) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       searchField,
                       const SizedBox(height: 10),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 10,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           filterSegment,
-                          statsText,
+                          statsSummary,
                         ],
                       ),
                     ],
@@ -310,13 +355,19 @@ class _ResultsScreenState extends State<ResultsScreen> {
                 return Row(
                   children: [
                     Expanded(
-                      flex: 3,
+                      flex: 2,
                       child: searchField,
                     ),
-                    const SizedBox(width: 16),
+                    const SizedBox(width: 14),
                     filterSegment,
-                    const Spacer(),
-                    statsText,
+                    const SizedBox(width: 14),
+                    Flexible(
+                      flex: 3,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: statsSummary,
+                      ),
+                    ),
                   ],
                 );
               },
@@ -340,7 +391,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
                 borderRadius: BorderRadius.circular(11),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    final double minTableWidth = 50 + 65 + 230 + 45 + (widget.subjects.length * 62.0) + 80 + 80 + 90 + 80 + 90 + 32;
+                    final double minTableWidth = 55 + 65 + 230 + 45 + (widget.subjects.length * 62.0) + 80 + 80 + 95 + 135 + 80 + 32;
                     final double tableWidth = math.max(constraints.maxWidth, minTableWidth);
 
                     return Scrollbar(
@@ -360,7 +411,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
                                 ),
                                 child: Row(
                                   children: [
-                                    const SizedBox(width: 50, child: Text("RANG", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11))),
+                                    const SizedBox(width: 55, child: Text("RANG", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11))),
                                     const SizedBox(width: 65, child: Text("N° TABLE", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11))),
                                     const SizedBox(
                                       width: 230,
@@ -371,20 +422,25 @@ class _ResultsScreenState extends State<ResultsScreen> {
                                     ),
                                     const SizedBox(width: 45, child: Text("SEXE", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11))),
                                     ...widget.subjects.map(
-                                      (sub) => SizedBox(
-                                        width: 62,
-                                        child: Text(
-                                          "${sub.code}\n(${sub.coefficient.toInt()})",
-                                          textAlign: TextAlign.center,
-                                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 10),
-                                        ),
-                                      ),
+                                      (sub) {
+                                        final coefStr = sub.coefficient % 1 == 0
+                                            ? sub.coefficient.toInt().toString()
+                                            : sub.coefficient.toStringAsFixed(1);
+                                        return SizedBox(
+                                          width: 62,
+                                          child: Text(
+                                            "${sub.code}\n($coefStr)",
+                                            textAlign: TextAlign.center,
+                                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 10),
+                                          ),
+                                        );
+                                      },
                                     ),
                                     const SizedBox(width: 80, child: Text("TOTAL PTS", textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11))),
                                     const SizedBox(width: 80, child: Text("MOYENNE", textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11))),
-                                    const SizedBox(width: 90, child: Text("DÉCISION", textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11))),
-                                    const SizedBox(width: 80, child: Text("MENTION", textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11))),
-                                    const SizedBox(width: 90, child: Text("ACTION", textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11))),
+                                    const SizedBox(width: 95, child: Text("DÉCISION", textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11))),
+                                    const SizedBox(width: 135, child: Text("MENTION / STATUT", textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11))),
+                                    const SizedBox(width: 80, child: Text("ACTION", textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11))),
                                   ],
                                 ),
                               ),
@@ -404,15 +460,33 @@ class _ResultsScreenState extends State<ResultsScreen> {
                                             child: Row(
                                               children: [
                                                 SizedBox(
-                                                  width: 50,
-                                                  child: Text(
-                                                    r.rankFormatted,
-                                                    style: TextStyle(
-                                                      fontWeight: FontWeight.bold,
-                                                      fontSize: 12,
-                                                      color: r.rank <= 3 ? primaryColor : AppColors.textPrimary,
-                                                    ),
-                                                  ),
+                                                  width: 55,
+                                                  child: !r.isRanked
+                                                      ? Container(
+                                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                          decoration: BoxDecoration(
+                                                            color: Colors.orange.shade50,
+                                                            borderRadius: BorderRadius.circular(4),
+                                                            border: Border.all(color: Colors.orange.shade300),
+                                                          ),
+                                                          child: Text(
+                                                            "NC",
+                                                            textAlign: TextAlign.center,
+                                                            style: TextStyle(
+                                                              fontWeight: FontWeight.bold,
+                                                              fontSize: 11,
+                                                              color: Colors.orange.shade900,
+                                                            ),
+                                                          ),
+                                                        )
+                                                      : Text(
+                                                          r.rankFormatted,
+                                                          style: TextStyle(
+                                                            fontWeight: FontWeight.bold,
+                                                            fontSize: 12,
+                                                            color: r.rank <= 3 ? primaryColor : AppColors.textPrimary,
+                                                          ),
+                                                        ),
                                                 ),
                                                 SizedBox(
                                                   width: 65,
@@ -459,29 +533,37 @@ class _ResultsScreenState extends State<ResultsScreen> {
                                                   child: Text(
                                                     r.totalPointsFormatted,
                                                     textAlign: TextAlign.center,
-                                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: primaryColor),
+                                                    style: TextStyle(
+                                                      fontWeight: FontWeight.bold,
+                                                      fontSize: 12,
+                                                      color: r.isRanked ? primaryColor : AppColors.textMuted,
+                                                    ),
                                                   ),
                                                 ),
                                                 // Moyenne /20
                                                 SizedBox(
                                                   width: 80,
                                                   child: Text(
-                                                    "${r.averageFormatted} /20",
+                                                    r.isRanked ? "${r.averageFormatted} /20" : "-",
                                                     textAlign: TextAlign.center,
                                                     style: TextStyle(
                                                       fontWeight: FontWeight.bold,
                                                       fontSize: 13,
-                                                      color: r.isAdmitted ? AppColors.success : AppColors.error,
+                                                      color: !r.isRanked
+                                                          ? AppColors.textMuted
+                                                          : (r.isAdmitted ? AppColors.success : AppColors.error),
                                                     ),
                                                   ),
                                                 ),
                                                 // Décision
                                                 SizedBox(
-                                                  width: 90,
+                                                  width: 95,
                                                   child: Container(
                                                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                                                     decoration: BoxDecoration(
-                                                      color: r.isAdmitted ? AppColors.successBg : AppColors.errorBg,
+                                                      color: !r.isRanked
+                                                          ? Colors.orange.shade50
+                                                          : (r.isAdmitted ? AppColors.successBg : AppColors.errorBg),
                                                       borderRadius: BorderRadius.circular(4),
                                                     ),
                                                     child: Text(
@@ -490,27 +572,50 @@ class _ResultsScreenState extends State<ResultsScreen> {
                                                       style: TextStyle(
                                                         fontSize: 10,
                                                         fontWeight: FontWeight.bold,
-                                                        color: r.isAdmitted ? AppColors.success : AppColors.error,
+                                                        color: !r.isRanked
+                                                            ? Colors.orange.shade900
+                                                            : (r.isAdmitted ? AppColors.success : AppColors.error),
                                                       ),
                                                     ),
                                                   ),
                                                 ),
-                                                // Mention
+                                                // Mention / Statut d'absence
                                                 SizedBox(
-                                                  width: 80,
-                                                  child: Text(
-                                                    r.mention,
-                                                    textAlign: TextAlign.center,
-                                                    style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                                                  ),
+                                                  width: 135,
+                                                  child: !r.isRanked
+                                                      ? Tooltip(
+                                                          message: r.absenceReason,
+                                                          child: Text(
+                                                            r.mention,
+                                                            textAlign: TextAlign.center,
+                                                            overflow: TextOverflow.ellipsis,
+                                                            style: TextStyle(
+                                                              fontSize: 11,
+                                                              fontWeight: FontWeight.w600,
+                                                              color: Colors.orange.shade900,
+                                                            ),
+                                                          ),
+                                                        )
+                                                      : Text(
+                                                          r.mention,
+                                                          textAlign: TextAlign.center,
+                                                          overflow: TextOverflow.ellipsis,
+                                                          style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                                        ),
                                                 ),
                                                 // Bouton Action Relevé individuel
                                                 SizedBox(
-                                                  width: 90,
+                                                  width: 80,
                                                   child: IconButton(
-                                                    icon: Icon(Icons.print_outlined, size: 18, color: primaryColor),
-                                                    tooltip: "Imprimer Relevé A5",
-                                                    onPressed: () => widget.onPreviewSingleStudent(r),
+                                                    icon: Icon(
+                                                      r.isRanked ? Icons.print_outlined : Icons.print_disabled_outlined,
+                                                      size: 18,
+                                                      color: r.isRanked ? primaryColor : AppColors.textMuted,
+                                                    ),
+                                                    tooltip: r.isRanked
+                                                        ? "Imprimer Relevé A5"
+                                                        : "Exclu du relevé (${r.absenceReason})",
+                                                    onPressed: r.isRanked ? () => widget.onPreviewSingleStudent(r) : null,
                                                   ),
                                                 ),
                                               ],
@@ -573,6 +678,20 @@ class _ResultsScreenState extends State<ResultsScreen> {
   }
 
   Future<void> _exportPdf(BuildContext context) async {
+    final ranked = widget.results.where((r) => r.isRanked).toList();
+    if (ranked.isEmpty) {
+      if (mounted && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Aucun candidat classé à exporter dans le Procès-Verbal (absents exclus)."),
+            backgroundColor: AppColors.warning,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
+
     try {
       final settings = widget.settings ?? await DatabaseHelper.instance.getSettings();
       final bytes = await PdfService.generatePvReport(

@@ -35,6 +35,7 @@ class DashboardScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final stats = CalculationService.computeStatistics(results);
+    final rankedResults = results.where((r) => r.isRanked).toList();
     final primaryColor = AppColors.fromHex(settings?.primaryColorHex);
     final accentColor = AppColors.fromHex(settings?.accentColorHex);
     final isAccentLight = accentColor.computeLuminance() > 0.65;
@@ -184,30 +185,38 @@ class DashboardScreen extends StatelessWidget {
           LayoutBuilder(
             builder: (context, constraints) {
               final card1 = _buildStatCard(
-                title: "Effectif Candidats",
+                title: "Candidats Classés",
                 value: "${stats.totalStudents}",
-                subtitle: "Inscrits dans la classe",
+                subtitle: stats.absentCount > 0
+                    ? "sur ${stats.totalEnrolled} inscrits • ${stats.absentCount} non classé${stats.absentCount > 1 ? 's' : ''}"
+                    : "${stats.totalEnrolled} inscrits dans la classe",
                 icon: Icons.groups_rounded,
                 color: primaryColor,
               );
               final card2 = _buildStatCard(
                 title: "Taux de Réussite",
-                value: "${stats.successRate} %",
-                subtitle: "${stats.admittedCount} Admis • ${stats.failedCount} Ajournés",
+                value: stats.totalStudents > 0 ? "${stats.successRate} %" : "-",
+                subtitle: stats.totalStudents > 0
+                    ? "${stats.admittedCount} Admis • ${stats.failedCount} Ajournés"
+                    : "Aucun candidat classé",
                 icon: Icons.check_circle_outline_rounded,
-                color: stats.successRate >= 50 ? AppColors.success : AppColors.error,
+                color: stats.totalStudents == 0
+                    ? AppColors.textMuted
+                    : (stats.successRate >= 50 ? AppColors.success : AppColors.error),
               );
               final card3 = _buildStatCard(
                 title: "Moyenne Générale",
-                value: "${stats.classAverage.toStringAsFixed(2)} /20",
-                subtitle: "Moyenne de la promotion",
+                value: stats.totalStudents > 0 ? "${stats.classAverage.toStringAsFixed(2)} /20" : "- /20",
+                subtitle: "Moyenne des candidats classés",
                 icon: Icons.analytics_outlined,
                 color: AppColors.info,
               );
               final card4 = _buildStatCard(
                 title: "Extrêmes (Max / Min)",
-                value: stats.highestAverage.toStringAsFixed(2),
-                subtitle: "Min: ${stats.lowestAverage.toStringAsFixed(2)} /20",
+                value: stats.totalStudents > 0 ? stats.highestAverage.toStringAsFixed(2) : "-",
+                subtitle: stats.totalStudents > 0
+                    ? "Min: ${stats.lowestAverage.toStringAsFixed(2)} /20"
+                    : "Min: - /20",
                 icon: Icons.swap_vert_rounded,
                 color: AppColors.warning,
               );
@@ -310,8 +319,8 @@ class DashboardScreen extends StatelessWidget {
 
           const SizedBox(height: 28),
 
-          // Podium des Majors de la Classe
-          if (results.isNotEmpty) ...[
+          // Podium des Majors de la Classe (strictement les candidats classés)
+          if (rankedResults.isNotEmpty) ...[
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -343,10 +352,10 @@ class DashboardScreen extends StatelessWidget {
               child: ListView.separated(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                itemCount: results.length > 5 ? 5 : results.length,
+                itemCount: rankedResults.length > 5 ? 5 : rankedResults.length,
                 separatorBuilder: (context, index) => const Divider(height: 1, color: AppColors.border),
                 itemBuilder: (context, index) {
-                  final r = results[index];
+                  final r = rankedResults[index];
                   return ListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
                     leading: Container(

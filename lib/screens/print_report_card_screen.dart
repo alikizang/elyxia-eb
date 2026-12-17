@@ -37,24 +37,44 @@ class _PrintReportCardScreenState extends State<PrintReportCardScreen> {
   double _zoomWidth = 650; // Largeur par défaut permettant un affichage A5 net et lisible
   bool _includeSignatures = true;
 
+  List<StudentResult> get _printableResults =>
+      widget.results.where((r) => r.isRanked).toList();
+
+  StudentResult? _resolveSelectedStudent(List<StudentResult> printable) {
+    if (printable.isEmpty) return null;
+    if (_selectedStudent != null) {
+      final match = printable.cast<StudentResult?>().firstWhere(
+            (r) => r != null && r.student.id == _selectedStudent!.student.id,
+            orElse: () => null,
+          );
+      if (match != null) return match;
+    }
+    return printable.first;
+  }
+
   @override
   void initState() {
     super.initState();
-    if (widget.initialSelectedStudent != null) {
+    final printable = _printableResults;
+    if (widget.initialSelectedStudent != null && widget.initialSelectedStudent!.isRanked) {
       _isBatchMode = false;
       _selectedStudent = widget.initialSelectedStudent;
-    } else if (widget.results.isNotEmpty) {
-      _selectedStudent = widget.results.first;
+    } else if (printable.isNotEmpty) {
+      _selectedStudent = printable.first;
     }
   }
 
   @override
   void didUpdateWidget(covariant PrintReportCardScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final printable = _printableResults;
     if (widget.initialSelectedStudent != null &&
-        widget.initialSelectedStudent != oldWidget.initialSelectedStudent) {
+        widget.initialSelectedStudent != oldWidget.initialSelectedStudent &&
+        widget.initialSelectedStudent!.isRanked) {
       _isBatchMode = false;
       _selectedStudent = widget.initialSelectedStudent;
+    } else {
+      _selectedStudent = _resolveSelectedStudent(printable);
     }
   }
 
@@ -77,22 +97,26 @@ class _PrintReportCardScreenState extends State<PrintReportCardScreen> {
   }
 
   Future<void> _savePdfToFile() async {
+    final printable = _printableResults;
+    if (printable.isEmpty) return;
+    final currentStudent = _resolveSelectedStudent(printable) ?? printable.first;
+
     try {
       final fileName = _isBatchMode
           ? "Releves_${widget.schoolClass.name.replaceAll(' ', '_')}_${widget.exam.title.replaceAll(' ', '_')}.pdf"
-          : "Releve_${_selectedStudent?.student.tableNumber}_${_selectedStudent?.student.fullName.replaceAll(' ', '_')}.pdf";
+          : "Releve_${currentStudent.student.tableNumber}_${currentStudent.student.fullName.replaceAll(' ', '_')}.pdf";
 
       final bytes = _isBatchMode
           ? await PdfService.generateBatchReportCards(
               settings: widget.settings,
               exam: widget.exam,
-              results: widget.results,
+              results: printable,
               applySignatures: _includeSignatures,
             )
           : await PdfService.generateSingleReportCard(
               settings: widget.settings,
               exam: widget.exam,
-              result: _selectedStudent ?? widget.results.first,
+              result: currentStudent,
               applySignatures: _includeSignatures,
             );
 
@@ -125,13 +149,17 @@ class _PrintReportCardScreenState extends State<PrintReportCardScreen> {
   }
 
   void _openFullscreen() {
+    final printable = _printableResults;
+    if (printable.isEmpty) return;
+    final currentStudent = _resolveSelectedStudent(printable) ?? printable.first;
+
     final title = _isBatchMode
         ? "Relevés de Notes A5 — ${widget.schoolClass.name}"
-        : "Relevé de Notes A5 — ${_selectedStudent?.student.fullName ?? ''}";
+        : "Relevé de Notes A5 — ${currentStudent.student.fullName}";
     final subtitle = "${widget.exam.title} • Format standard officiel A5 Portrait • Signatures : ${_includeSignatures ? 'Activées' : 'Désactivées'}";
     final fileName = _isBatchMode
         ? "Releves_${widget.schoolClass.name.replaceAll(' ', '_')}_${widget.exam.title.replaceAll(' ', '_')}.pdf"
-        : "Releve_${_selectedStudent?.student.tableNumber}_${_selectedStudent?.student.fullName.replaceAll(' ', '_')}.pdf";
+        : "Releve_${currentStudent.student.tableNumber}_${currentStudent.student.fullName.replaceAll(' ', '_')}.pdf";
 
     FullscreenPdfViewer.open(
       context: context,
@@ -145,14 +173,14 @@ class _PrintReportCardScreenState extends State<PrintReportCardScreen> {
           return PdfService.generateBatchReportCards(
             settings: widget.settings,
             exam: widget.exam,
-            results: widget.results,
+            results: printable,
             applySignatures: _includeSignatures,
           );
         } else {
           return PdfService.generateSingleReportCard(
             settings: widget.settings,
             exam: widget.exam,
-            result: _selectedStudent ?? widget.results.first,
+            result: currentStudent,
             applySignatures: _includeSignatures,
           );
         }
@@ -162,13 +190,46 @@ class _PrintReportCardScreenState extends State<PrintReportCardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.results.isEmpty) {
-      return const Center(
-        child: Text("Aucun résultat disponible pour cette classe."),
+    final printable = _printableResults;
+    final excludedCount = widget.results.length - printable.length;
+    final primaryColor = AppColors.fromHex(widget.settings.primaryColorHex);
+
+    if (printable.isEmpty) {
+      return Center(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 520),
+          padding: const EdgeInsets.all(28),
+          margin: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.border),
+            boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 6, offset: Offset(0, 3))],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.description_outlined, size: 46, color: primaryColor),
+              const SizedBox(height: 14),
+              Text(
+                "Aucun relevé A5 à générer",
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: primaryColor),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                excludedCount > 0
+                    ? "$excludedCount candidat(s) inscrit(s) sont absents (totalement ou sur certaines matières) et sont exclus des relevés officiels."
+                    : "Aucun candidat classé pour cette classe. Veuillez d'abord saisir les notes.",
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.4),
+              ),
+            ],
+          ),
+        ),
       );
     }
 
-    final primaryColor = AppColors.fromHex(widget.settings.primaryColorHex);
+    final currentStudent = _resolveSelectedStudent(printable);
     final zoomPercent = ((_zoomWidth / 650) * 100).round();
 
     return Padding(
@@ -207,7 +268,7 @@ class _PrintReportCardScreenState extends State<PrintReportCardScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          "${widget.schoolClass.name} • ${widget.exam.title} • Format standard officiel A5 Portrait (148 × 210 mm)",
+                          "${widget.schoolClass.name} • ${widget.exam.title} • ${printable.length} relevé(s) classé(s)${excludedCount > 0 ? ' ($excludedCount absent(s) exclu(s))' : ''}",
                           style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
                         ),
                       ],
@@ -379,9 +440,9 @@ class _PrintReportCardScreenState extends State<PrintReportCardScreen> {
                       child: DropdownButtonHideUnderline(
                         child: DropdownButton<StudentResult>(
                           isExpanded: true,
-                          value: _selectedStudent,
+                          value: currentStudent,
                           icon: Icon(Icons.arrow_drop_down, color: primaryColor),
-                          items: widget.results.map((r) {
+                          items: printable.map((r) {
                             return DropdownMenuItem<StudentResult>(
                               value: r,
                               child: Text(
@@ -474,20 +535,20 @@ class _PrintReportCardScreenState extends State<PrintReportCardScreen> {
                   ],
                   pdfFileName: _isBatchMode
                       ? "Releves_${widget.schoolClass.name.replaceAll(' ', '_')}_${widget.exam.title.replaceAll(' ', '_')}.pdf"
-                      : "Releve_${_selectedStudent?.student.tableNumber}_${_selectedStudent?.student.fullName.replaceAll(' ', '_')}.pdf",
+                      : "Releve_${currentStudent?.student.tableNumber}_${currentStudent?.student.fullName.replaceAll(' ', '_')}.pdf",
                   build: (format) async {
                     if (_isBatchMode) {
                       return PdfService.generateBatchReportCards(
                         settings: widget.settings,
                         exam: widget.exam,
-                        results: widget.results,
+                        results: printable,
                         applySignatures: _includeSignatures,
                       );
                     } else {
                       return PdfService.generateSingleReportCard(
                         settings: widget.settings,
                         exam: widget.exam,
-                        result: _selectedStudent ?? widget.results.first,
+                        result: currentStudent ?? printable.first,
                         applySignatures: _includeSignatures,
                       );
                     }
